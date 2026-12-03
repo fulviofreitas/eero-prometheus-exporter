@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE: do not edit by hand. Regenerate with `uv run python scripts/gen_metrics_doc.py`; tests/test_metrics_doc.py fails when this page and src/eero_exporter/metrics.py drift. -->
 
-The exporter declares **202 metrics** in 30 resource families. Every metric is read from the eero cloud API with GET requests only; the exporter never changes anything on your network. The one exception is the opt-in `--wan-burst` family, whose burst-reporter POST asks the cloud to refresh live per-device usage and changes no setting.
+The exporter declares **205 metrics** in 30 resource families. Every metric is read from the eero cloud API with GET requests only; the exporter never changes anything on your network. The one exception is the opt-in `--wan-burst` family, whose burst-reporter POST asks the cloud to refresh live per-device usage and changes no setting.
 
 Each table lists the metric name, its Prometheus type, labels, the collection tier that has to be enabled for it to be exposed, the evidence level for its source, and the API path it is read from. Metrics whose family is disabled do not appear on `/metrics` at all (no empty `# HELP` lines).
 
@@ -20,10 +20,10 @@ Families are grouped into tiers. A tier is enabled with one `serve` flag (or its
 
 | Tier | Enable with | Default | Metrics | Cost per cycle |
 |---|---|---|---:|---|
-| `core` | per-family `--include-*` flags | on | 150 | about 16 GETs: account + networks (2), network envelope, eeros, devices, profiles, data usage (one per period + one breakdown), insights (3), port forwards, reservations, blacklist |
+| `core` | per-family `--include-*` flags | on | 152 | about 16 GETs: account + networks (2), network envelope, eeros, devices, profiles, data usage (one per period + one breakdown), insights (3), port forwards, reservations, blacklist |
 | `extended` | `--include-extended` | on | 22 | +12 GETs, fixed cost: entitlements, WPA3 per band, fast transition, permissions, members, notification settings, unread flag, DNS content filter, subnets, profile insights (3) |
 | `rf` | `--include-rf` | on | 11 | +1 GET: a single unparameterised channel-utilisation call covering every eero and band |
-| `per_profile` | `--include-per-profile` | off | 1 | +1 GET per profile (DNS policy applications, needs eero Secure) |
+| `per_profile` | `--include-per-profile` | off | 2 | +1 GET per profile (DNS policy applications, needs eero Secure) |
 | `per_device` | `--include-per-device` | off | 1 | +3 GETs (list-level device insights, one per insight type); high series cardinality on large meshes |
 | `per_eero` | `--include-per-eero` | off | 3 | +3 GETs per eero: nightlight (Beacon only), connections, OUI check |
 | `unverified` | `--include-unverified` | off | 14 | +12 GETs: families whose payload was empty or absent on the probed mesh; parsers are defensive and log the observed keys at DEBUG |
@@ -35,9 +35,9 @@ Flags that gate reads inside other families rather than a family of their own: `
 ## Table of contents
 
 - [Exporter self-observability](#exporter-self-observability) (7)
-- [Account](#account) (2)
+- [Account](#account) (3)
 - [Network identity, health and speed test](#network-identity-health-and-speed-test) (8)
-- [Network settings and feature flags](#network-settings-and-feature-flags) (31)
+- [Network settings and feature flags](#network-settings-and-feature-flags) (32)
 - [Network capabilities](#network-capabilities) (1)
 - [Guest network](#guest-network) (2)
 - [Eero nodes](#eero-nodes) (29)
@@ -60,7 +60,7 @@ Flags that gate reads inside other families rather than a family of their own: `
 - [Subnets](#subnets) (6)
 - [Profile insights](#profile-insights) (2)
 - [RF channel utilisation](#rf-channel-utilisation) (11)
-- [Per-profile reads](#per-profile-reads) (1)
+- [Per-profile reads](#per-profile-reads) (2)
 - [Device insights](#device-insights) (1)
 - [Per-eero reads](#per-eero-reads) (3)
 - [Unverified-shape families](#unverified-shape-families) (14)
@@ -88,7 +88,8 @@ Family `account` -- tier `core`, always on.
 
 | Metric | Type | Labels | Tier | Evidence | Source |
 |---|---|---|---|---|---|
-| `eero_account_networks_count` | gauge | - | `core` | `verified` | `account.data.networks.count` |
+| `eero_account_networks_count` | gauge | - | `core` | `verified` | `len(get_networks()) (owned + eero Multi-Admin)` |
+| `eero_account_networks_excluded_count` | gauge | - | `core` | `verified` | `derived: admin networks skipped while include_admin_networks is off` |
 | `eero_account_premium_next_renewal_timestamp_seconds` | gauge | `network_id` | `core` | `verified` | `network.data.premium_details.next_billing_event_date` |
 
 ## Network identity, health and speed test
@@ -123,6 +124,7 @@ Family `network_features` -- tier `core`, always on.
 | `eero_network_dns_caching_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.dns.caching` |
 | `eero_network_dns_mode` | info | `network_id`, `family` | `core` | `verified` | `network.data.dns.mode (ipv4); network.data.ipv6.name_servers.mode (ipv6, if observed)` |
 | `eero_network_dns_parent_server_count` | gauge | `network_id`, `name` | `core` | `verified` | `len(network.data.dns.parent.ips)` |
+| `eero_network_dns_policies_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.premium_dns.dns_policies_enabled` |
 | `eero_network_dns_server_count` | gauge | `network_id`, `name` | `core` | `verified` | `len(network.data.dns.custom.ips)` |
 | `eero_network_double_nat_detected` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.ip_settings.double_nat` |
 | `eero_network_guest_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.guest_network.enabled` |
@@ -439,6 +441,7 @@ Family `per_profile` -- tier `per_profile`, enabled with `--include-per-profile`
 
 | Metric | Type | Labels | Tier | Evidence | Source |
 |---|---|---|---|---|---|
+| `eero_profile_content_filter_enabled` | gauge | `network_id`, `profile_id`, `filter` | `per_profile` | `verified` | `profiles.data[].unified_content_filters.dns_policies.<filter>` |
 | `eero_profile_dns_policy_applications_count` | gauge | `network_id`, `profile_id` | `per_profile` | `verified` | `get_dns_policy_applications().data (list length)` |
 
 ## Device insights

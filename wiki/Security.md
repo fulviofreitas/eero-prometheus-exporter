@@ -50,6 +50,20 @@ The registry test rejects a metric that declares a label named `ip`, `public_ip`
 metrics do carry the device MAC (`mac`) and a display name as labels, as in 3.x; disable the
 device family with `--no-devices` if that is not acceptable in your environment.
 
+### Networks you administer but do not own
+
+Since eero-api 8.4.2 the network list also includes eero Multi-Admin networks: networks your
+account was invited to as an admin, which may belong to another household. The exporter skips
+them unless you set `--include-admin-networks` (`EERO_EXPORTER_INCLUDE_ADMIN_NETWORKS=true`,
+`include_admin_networks: true` in YAML). Each extra network adds a full set of reads per cycle
+against the account's shared rate limit and exports that household's device names.
+
+The SDK does not mark which networks are owned, so when the account sees more than one network
+the exporter reads each network's permissions `role`: `standard-admin` means admin. If every
+network is an admin network (an account that owns none), all of them are scraped, as before.
+`eero_account_networks_count` counts every visible network and
+`eero_account_networks_excluded_count` counts the ones skipped.
+
 ## Read-only guarantee and how it is tested
 
 With the defaults the exporter cannot change anything on your network. Three layers enforce
