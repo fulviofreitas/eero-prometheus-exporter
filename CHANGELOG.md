@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [4.9.0](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.8.0...v4.9.0) (2026-12-03)
+
+### ✨ Features
+
+* adopt eero-api 8.5.2 (admin networks opt-in, DNS-policy gauges) ([#175](https://github.com/fulviofreitas/eero-prometheus-exporter/issues/175)) ([0074c20](https://github.com/fulviofreitas/eero-prometheus-exporter/commit/0074c20eaa0fe5cdcdd2c5c24435b567a001a089))
+
 ## [4.8.0](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.7.0...v4.8.0) (2026-10-20)
 
 ### ✨ Features
