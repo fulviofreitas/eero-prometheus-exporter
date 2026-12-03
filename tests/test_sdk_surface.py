@@ -11,13 +11,16 @@ import importlib.metadata
 import inspect
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from eero import EeroClient
 from eero.api.base import BaseAPI
 from eero.const import DEFAULT_USER_AGENT, LEGACY_USER_AGENT
-from eero.exceptions import EeroException
+from eero.exceptions import EeroException, EeroRateLimitException
 
+from eero_exporter.eero_adapter import EeroClient as AdapterClient
+from eero_exporter.eero_adapter import EeroRateLimitError
 from tests.readonly_names import KNOWN_SDK_WRITES, is_read_only_name
 
 #: The one sanctioned non-authentication write (the opt-in --wan-burst request).
@@ -235,7 +238,7 @@ class TestEeroApi806Integration:
     def test_installed_sdk_meets_the_floor(self) -> None:
         version = importlib.metadata.version("eero-api")
         major, minor, patch = (int(part) for part in version.split(".")[:3])
-        assert (major, minor, patch) >= (8, 4, 1), version
+        assert (major, minor, patch) >= (8, 5, 2), version
         assert major == 8, "pyproject pins eero-api to the 8.x major"
 
     async def test_sdk_coerces_an_integer_network_id_to_str(
@@ -249,8 +252,15 @@ class TestEeroApi806Integration:
         """
 
         async def fake_get(_self: object, endpoint: str, *args: object, **kwargs: object) -> dict:
-            assert endpoint == "networks"
-            return {"meta": {"code": 200}, "data": [{"id": 9999424, "name": "N"}]}
+            # 8.4.2+: get_networks() also reads /account to merge admin networks.
+            if endpoint == "networks":
+                return {"meta": {"code": 200}, "data": [{"id": 9999424, "name": "N"}]}
+            if endpoint == "account":
+                return {
+                    "meta": {"code": 200},
+                    "data": {"networks": {"count": 1, "data": [{"id": 9999424, "name": "N"}]}},
+                }
+            raise AssertionError(f"unexpected endpoint {endpoint}")
 
         async def fake_token(_self: object) -> str:
             return "token"
@@ -273,3 +283,87 @@ class TestEeroApi806Integration:
         assert "user_agent" not in source
         assert "LEGACY_USER_AGENT" not in source
         assert DEFAULT_USER_AGENT != LEGACY_USER_AGENT
+
+
+class TestEeroApi852NetworkEnumeration:
+    """Behaviour of `get_networks()` (8.4.2+ admin merge, 8.5.1 empty container).
+
+    Stubbed on the SDK's public HTTP seams only (`BaseAPI.get`,
+    `AuthAPI.get_auth_token`), driven through the exporter's adapter.
+    """
+
+    @staticmethod
+    def _install(monkeypatch: pytest.MonkeyPatch, responses: dict[str, Any]) -> list[str]:
+        """Serve `responses` per endpoint; an Exception value is raised."""
+        seen: list[str] = []
+
+        async def fake_get(_self: object, endpoint: str, *args: object, **kwargs: object) -> Any:
+            seen.append(endpoint)
+            result = responses[endpoint]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        async def fake_token(_self: object) -> str:
+            return "token"
+
+        monkeypatch.setattr("eero.api.base.BaseAPI.get", fake_get)
+        monkeypatch.setattr("eero.api.auth.AuthAPI.get_auth_token", fake_token)
+        return seen
+
+    @staticmethod
+    def _account(*networks: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "meta": {"code": 200},
+            "data": {"networks": {"count": len(networks), "data": list(networks)}},
+        }
+
+    async def test_owned_networks_come_first_then_admin_networks(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        owned = {"id": "1", "name": "owned"}
+        admin = {"id": "2", "name": "admin"}
+        seen = self._install(
+            monkeypatch,
+            {
+                "networks": {"meta": {"code": 200}, "data": [owned]},
+                "account": self._account(admin, owned),
+            },
+        )
+        async with AdapterClient(cookie_file=str(tmp_path / "s.json")) as client:
+            networks = await client.get_networks()
+
+        assert [n["id"] for n in networks] == ["1", "2"]
+        assert seen == ["networks", "account"]
+
+    async def test_account_failure_in_the_merge_path_returns_owned_networks(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._install(
+            monkeypatch,
+            {
+                "networks": {"meta": {"code": 200}, "data": [{"id": "1", "name": "owned"}]},
+                "account": EeroRateLimitException("slow down", status_code=429),
+            },
+        )
+        async with AdapterClient(cookie_file=str(tmp_path / "s.json")) as client:
+            networks = await client.get_networks()
+
+        assert [n["id"] for n in networks] == ["1"]
+
+    async def test_empty_container_with_failing_account_raises_the_mapped_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._install(
+            monkeypatch,
+            {
+                "networks": {
+                    "meta": {"code": 200},
+                    "data": {"networks": {"count": 0, "data": []}},
+                },
+                "account": EeroRateLimitException("slow down", status_code=429),
+            },
+        )
+        async with AdapterClient(cookie_file=str(tmp_path / "s.json")) as client:
+            with pytest.raises(EeroRateLimitError):
+                await client.get_networks()

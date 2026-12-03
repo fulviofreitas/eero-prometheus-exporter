@@ -665,6 +665,17 @@ def serve(
             "exporter can make; off by default"
         ),
     ),
+    include_admin_networks: bool | None = typer.Option(
+        None,
+        "--include-admin-networks/--no-include-admin-networks",
+        envvar=envvar_name("--include-admin-networks"),
+        show_envvar=True,
+        help=(
+            "Also scrape eero Multi-Admin networks you administer but do not own. Off by "
+            "default: every extra network adds a full set of GETs per cycle against the "
+            "shared rate limit and exports another household's device names"
+        ),
+    ),
     auth_ui: bool | None = typer.Option(
         None,
         "--auth-ui/--no-auth-ui",
@@ -732,6 +743,7 @@ def serve(
         auth_failure_exit=auth_failure_exit,
         expose_public_ip=expose_public_ip,
         wan_burst=wan_burst,
+        include_admin_networks=include_admin_networks,
         auth_ui=auth_ui,
         auth_ui_token=auth_ui_token,
         auth_ui_pending_ttl=auth_ui_pending_ttl,

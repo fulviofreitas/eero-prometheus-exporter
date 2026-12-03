@@ -291,3 +291,35 @@ def test_describe_options_env_var_matches_helper() -> None:
         assert row.env_var == envvar_name(row.flag) or row.env_var.startswith(
             "EERO_EXPORTER_PROBE_"
         )
+
+
+# ---------------------------------------------------------------------------
+# include_admin_networks
+# ---------------------------------------------------------------------------
+
+
+def test_include_admin_networks_defaults_to_false() -> None:
+    assert ExporterConfig().include_admin_networks is False
+    assert ExporterConfig().to_dict()["include_admin_networks"] is False
+
+
+def test_include_admin_networks_env_var_name() -> None:
+    assert envvar_name("--include-admin-networks") == "EERO_EXPORTER_INCLUDE_ADMIN_NETWORKS"
+
+
+def test_include_admin_networks_yaml_and_cli_precedence(tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({"include_admin_networks": True}))
+
+    from_yaml = ExporterConfig.from_file(path)
+    assert from_yaml.include_admin_networks is True
+    # Not provided on the CLI/env -> YAML stays; an explicit --no-... wins.
+    assert from_yaml.merge_overrides(include_admin_networks=None).include_admin_networks is True
+    assert from_yaml.merge_overrides(include_admin_networks=False).include_admin_networks is False
+
+
+def test_include_admin_networks_cli_flag_is_declared() -> None:
+    options = {o.flag: o for o in describe_options() if o.command == "serve"}
+    option = options["--include-admin-networks"]
+    assert option.env_var == "EERO_EXPORTER_INCLUDE_ADMIN_NETWORKS"
+    assert option.yaml_key == "include_admin_networks"

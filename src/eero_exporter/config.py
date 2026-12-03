@@ -178,6 +178,12 @@ class ExporterConfig:
     # gate reads, this one enables a write. See wiki/Security.md.
     wan_burst: bool = False
 
+    # Scrape eero Multi-Admin networks (networks the account administers but
+    # does not own). Off by default: each extra network adds a full set of
+    # GETs per cycle against the shared rate limit, multiplies metric
+    # cardinality, and exports another household's device names.
+    include_admin_networks: bool = False
+
     # Logging
     log_level: str = "INFO"
 
@@ -289,6 +295,7 @@ class ExporterConfig:
             "auth_ui_pending_ttl": self.auth_ui_pending_ttl,
             "expose_public_ip": self.expose_public_ip,
             "wan_burst": self.wan_burst,
+            "include_admin_networks": self.include_admin_networks,
             "log_level": self.log_level,
         }
 

@@ -351,9 +351,19 @@ EXPORTER_API_REQUESTS_LAST_CYCLE = _gauge(
 
 ACCOUNT_NETWORKS_COUNT = _gauge(
     f"{PREFIX}_account_networks_count",
-    "Total number of networks in account",
+    "Total number of networks visible to the account (owned plus eero Multi-Admin), "
+    "before any include_admin_networks filtering",
     family="account",
-    source="account.data.networks.count",
+    source="len(get_networks()) (owned + eero Multi-Admin)",
+    evidence="verified",
+)
+
+ACCOUNT_NETWORKS_EXCLUDED_COUNT = _gauge(
+    f"{PREFIX}_account_networks_excluded_count",
+    "Number of visible admin networks skipped because include_admin_networks is off "
+    "(0 when nothing was excluded or the option is on)",
+    family="account",
+    source="derived: admin networks skipped while include_admin_networks is off",
     evidence="verified",
 )
 
