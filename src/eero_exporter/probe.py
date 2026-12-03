@@ -1310,6 +1310,17 @@ PROBE_STEPS: tuple[ProbeStep, ...] = (
         requires=("network_id", "device_id"),
     ),
     ProbeStep(
+        # 8.5.0: the profile's ten content-filter flags
+        # (`unified_content_filters.dns_policies`). The exporter reads the same
+        # flags from the profiles list; this step captures the dedicated shape.
+        "profile-dns-policies",
+        "get_profile_dns_policies",
+        # nosemgrep: python.lang.maintainability.return.return-not-in-function
+        lambda c, x: c.get_profile_dns_policies(str(x.profile_id), x.network_id),
+        requires=("network_id", "profile_id"),
+    ),
+    ProbeStep(
+        # 8.4.4: reads the profile's own `schedule` array (it used to 404).
         "profile-schedules",
         "get_schedules",
         # nosemgrep: python.lang.maintainability.return.return-not-in-function

@@ -162,6 +162,7 @@ from .metrics import (
     NETWORK_DNS_CACHING_ENABLED,
     NETWORK_DNS_MODE_INFO,
     NETWORK_DNS_PARENT_SERVER_COUNT,
+    NETWORK_DNS_POLICIES_ENABLED,
     NETWORK_DNS_SERVER_COUNT,
     NETWORK_DOUBLE_NAT_DETECTED,
     NETWORK_EEROS_COUNT,
@@ -205,6 +206,8 @@ from .metrics import (
     PORT_FORWARD_INFO,
     PROFILE_BLOCKED_APPLICATIONS_COUNT,
     PROFILE_CONNECTED_DEVICES_COUNT,
+    PROFILE_CONTENT_FILTER_ENABLED,
+    PROFILE_CONTENT_FILTER_FLAGS,
     PROFILE_CONTENT_FILTERS_SET,
     PROFILE_DATA_USAGE_BYTES,
     PROFILE_DEVICES_COUNT,
@@ -1764,12 +1767,53 @@ class EeroCollector:
     ) -> None:
         """Collect the `per_profile` tier, fetching profiles if the core read did not."""
         profiles_for_tier = profiles
+        fetched_ok = profiles is not None
         if profiles_for_tier is None:
             profiles_for_tier, _exc = await self._api_get(
                 "profiles", client.get_profiles(network_id)
             )
+            fetched_ok = _exc is None and isinstance(profiles_for_tier, list)
             profiles_for_tier = profiles_for_tier or []
         await self._collect_per_profile_metrics(client, network_id, profiles_for_tier)
+        if fetched_ok:
+            self._collect_profile_content_filters(network_id, profiles_for_tier)
+
+    def _collect_profile_content_filters(
+        self, network_id: str, profiles: list[dict[str, Any]]
+    ) -> None:
+        """Emit `eero_profile_content_filter_enabled` from the profiles list (0 extra GETs).
+
+        Reads `unified_content_filters.dns_policies.<flag>` for the closed
+        `PROFILE_CONTENT_FILTER_FLAGS` set -- the same flags
+        `get_profile_dns_policies` returns, without one GET per profile. Only
+        bools are exported; unknown keys are ignored. Called only after a
+        successful profiles read, so pruning never erases data on a failure.
+        """
+        for idx, profile in enumerate(profiles):
+            try:
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = _extract_id_from_url(profile.get("url", ""))
+                if not profile_id:
+                    continue
+                ucf = profile.get("unified_content_filters")
+                flags = ucf.get("dns_policies") if isinstance(ucf, dict) else None
+                if not isinstance(flags, dict):
+                    continue
+                for flag in PROFILE_CONTENT_FILTER_FLAGS:
+                    value = flags.get(flag)
+                    if isinstance(value, bool):
+                        self._track(
+                            PROFILE_CONTENT_FILTER_ENABLED,
+                            network_id=network_id,
+                            profile_id=profile_id,
+                            filter=flag,
+                        ).set(1 if value else 0)
+            except Exception as exc:
+                _LOGGER.warning(
+                    "Skipping profile content filters %d: %s: %s", idx, type(exc).__name__, exc
+                )
+        self._series.prune(PROFILE_CONTENT_FILTER_ENABLED, {"network_id": network_id})
 
     def _collect_network_summary(
         self,
@@ -3295,6 +3339,16 @@ class EeroCollector:
         if ad_block is not None:
             NETWORK_AD_BLOCK_ENABLED.labels(network_id=network_id, name=network_name).set(
                 1 if ad_block else 0
+            )
+
+        # The DNS-policy subsystem's own switch -- not a capability: a network
+        # can be `capable` of content filtering with the subsystem off.
+        dns_policies_enabled = (
+            premium_dns.get("dns_policies_enabled") if isinstance(premium_dns, dict) else None
+        )
+        if isinstance(dns_policies_enabled, bool):
+            NETWORK_DNS_POLICIES_ENABLED.labels(network_id=network_id, name=network_name).set(
+                1 if dns_policies_enabled else 0
             )
 
         # `eero_network_auto_update_enabled` was removed in 4.0.0 -- neither

@@ -637,6 +637,16 @@ NETWORK_AD_BLOCK_ENABLED = _gauge(
     evidence="verified",
 )
 
+NETWORK_DNS_POLICIES_ENABLED = _gauge(
+    f"{PREFIX}_network_dns_policies_enabled",
+    "Whether the network's DNS-policy (content filtering) subsystem is enabled "
+    "(1=yes, 0=no). Distinct from capabilities.<name>.capable.",
+    ("network_id", "name"),
+    family="network_features",
+    source="network.data.premium_dns.dns_policies_enabled",
+    evidence="verified",
+)
+
 NETWORK_CUSTOM_DNS_ENABLED = _gauge(
     f"{PREFIX}_network_custom_dns_enabled",
     "Whether custom DNS is configured (1=yes, 0=no)",
@@ -2197,6 +2207,37 @@ EERO_OUICHECK_MUST_UPDATE = _gauge(
 # PER_PROFILE TIER (commit 8) -- DNS-policy applications, one GET per profile
 # (§9 #42). Default OFF. Premium-gated in practice.
 # =============================================================================
+
+#: The closed set of per-profile content-filter flags (`filter` label values).
+#: Mirrors eero-api's `PROFILE_CONTENT_FILTER_FLAGS` (8.5.0) but is deliberately
+#: not imported from it -- the registry stays SDK-independent. Keys outside this
+#: set are ignored, so an API-side addition can never create an unbounded label.
+PROFILE_CONTENT_FILTER_FLAGS: tuple[str, ...] = (
+    "block_gaming_content",
+    "block_illegal_content",
+    "block_messaging_content",
+    "block_pornographic_content",
+    "block_shopping_content",
+    "block_social_content",
+    "block_streaming_content",
+    "block_violent_content",
+    "safe_search_enabled",
+    "youtube_restricted",
+)
+
+# Read from the profiles LIST envelope the core tier already fetches, not from
+# the per-profile `get_profile_dns_policies` GET (8.5.0): same ten flags, zero
+# extra GETs instead of one per profile. Opt-in because it is 10 series/profile.
+PROFILE_CONTENT_FILTER_ENABLED = _gauge(
+    f"{PREFIX}_profile_content_filter_enabled",
+    "Whether a content-filter flag is on for a profile (1=yes, 0=no). Inert "
+    "while eero_network_dns_policies_enabled is 0.",
+    ("network_id", "profile_id", "filter"),
+    family="per_profile",
+    source="profiles.data[].unified_content_filters.dns_policies.<filter>",
+    evidence="verified",
+    tier="per_profile",
+)
 
 PROFILE_DNS_POLICY_APPLICATIONS_COUNT = _gauge(
     f"{PREFIX}_profile_dns_policy_applications_count",

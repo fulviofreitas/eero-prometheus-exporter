@@ -5,17 +5,42 @@
     "paused": false,
     "default": false,
     "schedule": [
-      {"day": "monday", "start": "20:00", "end": "07:00"}
+      {
+        "day": "monday",
+        "start": "20:00",
+        "end": "07:00"
+      }
     ],
     "devices": [
-      {"url": "/2.2/devices/1", "connected": true},
-      {"url": "/2.2/devices/4", "connected": false}
+      {
+        "url": "/2.2/devices/1",
+        "connected": true
+      },
+      {
+        "url": "/2.2/devices/4",
+        "connected": false
+      }
     ],
     "premium_dns": {
-      "blocked_applications": ["tiktok", "youtube"]
+      "blocked_applications": [
+        "tiktok",
+        "youtube"
+      ]
     },
     "unified_content_filters": {
-      "is_content_filters_set": true
+      "is_content_filters_set": true,
+      "dns_policies": {
+        "block_gaming_content": false,
+        "block_illegal_content": false,
+        "block_messaging_content": false,
+        "block_pornographic_content": false,
+        "block_shopping_content": false,
+        "block_social_content": true,
+        "block_streaming_content": false,
+        "block_violent_content": false,
+        "safe_search_enabled": true,
+        "youtube_restricted": false
+      }
     }
   },
   {
@@ -25,13 +50,28 @@
     "default": true,
     "schedule": [],
     "devices": [
-      {"url": "/2.2/devices/2", "connected": true}
+      {
+        "url": "/2.2/devices/2",
+        "connected": true
+      }
     ],
     "premium_dns": {
       "blocked_applications": []
     },
     "unified_content_filters": {
-      "is_content_filters_set": false
+      "is_content_filters_set": false,
+      "dns_policies": {
+        "block_gaming_content": false,
+        "block_illegal_content": false,
+        "block_messaging_content": false,
+        "block_pornographic_content": false,
+        "block_shopping_content": false,
+        "block_social_content": false,
+        "block_streaming_content": false,
+        "block_violent_content": false,
+        "safe_search_enabled": false,
+        "youtube_restricted": false
+      }
     }
   }
 ]
