@@ -823,6 +823,7 @@ def network_wan(g: Grid) -> None:
         ("WPA3", "eero_network_wpa3_enabled"),
         ("Fast transition", "eero_network_fast_transition_enabled"),
         ("Eero Plus", "eero_network_premium_enabled"),
+        ("DNS policies", "eero_network_dns_policies_enabled"),
         ("Ad blocking", "eero_network_ad_block_enabled"),
         ("Malware blocking", "eero_network_malware_block_enabled"),
         ("Custom DNS", "eero_network_custom_dns_enabled"),
@@ -1848,6 +1849,7 @@ def security_account(g: Grid) -> None:
                 [
                     (f"sum(eero_network_members_count{{{N}}})", "Members"),
                     ("sum(eero_account_networks_count)", "Networks in account"),
+                    ("sum(eero_account_networks_excluded_count)", "Admin networks skipped"),
                 ],
                 step=True,
             ),
@@ -1994,6 +1996,24 @@ def opt_per_profile(g: Grid) -> None:
     g.line(
         (bargauge("DNS-policy applications per profile", [(q, "{{name}}")]), HALF),
         (timeseries("DNS-policy applications over time", [(q, "{{name}}")], step=True), HALF),
+    )
+    on_filters = with_profile_name(
+        f"count by (network_id, profile_id) (eero_profile_content_filter_enabled{{{N}}} == 1)"
+    )
+    by_filter = f"count by (filter) (eero_profile_content_filter_enabled{{{N}}} == 1)"
+    g.line(
+        (
+            bargauge(
+                "Content filters on per profile",
+                [(f"max by (name) ({on_filters})", "{{name}}")],
+                description=(
+                    "Flags are inert while 'DNS policies' (eero_network_dns_policies_enabled) "
+                    "is off."
+                ),
+            ),
+            HALF,
+        ),
+        (bargauge("Profiles per content filter", [(by_filter, "{{filter}}")]), HALF),
     )
 
 

@@ -232,6 +232,8 @@ async def test_two_networks_do_not_prune_each_other() -> None:
     )
     client.get_network = AsyncMock(return_value={"status": "connected"})
     client.get_eeros = AsyncMock(return_value=[])
+    # Two visible networks -> the collector classifies owned vs admin first.
+    client.get_permissions = AsyncMock(return_value={"role": "owner"})
 
     devices_by_network = {
         network_a: [_device(device_a)],

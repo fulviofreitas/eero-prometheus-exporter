@@ -29,6 +29,7 @@ from .metrics import (
     ACCOUNT_ENTITLEMENT_PRODUCT_INFO,
     ACCOUNT_ENTITLEMENT_STATE,
     ACCOUNT_NETWORKS_COUNT,
+    ACCOUNT_NETWORKS_EXCLUDED_COUNT,
     ACCOUNT_PREMIUM_NEXT_RENEWAL,
     API_STATUS_VALUES,
     BACKUP_ACCESS_POINT_CONNECTIVITY_INFO,
@@ -161,6 +162,7 @@ from .metrics import (
     NETWORK_DNS_CACHING_ENABLED,
     NETWORK_DNS_MODE_INFO,
     NETWORK_DNS_PARENT_SERVER_COUNT,
+    NETWORK_DNS_POLICIES_ENABLED,
     NETWORK_DNS_SERVER_COUNT,
     NETWORK_DOUBLE_NAT_DETECTED,
     NETWORK_EEROS_COUNT,
@@ -204,6 +206,8 @@ from .metrics import (
     PORT_FORWARD_INFO,
     PROFILE_BLOCKED_APPLICATIONS_COUNT,
     PROFILE_CONNECTED_DEVICES_COUNT,
+    PROFILE_CONTENT_FILTER_ENABLED,
+    PROFILE_CONTENT_FILTER_FLAGS,
     PROFILE_CONTENT_FILTERS_SET,
     PROFILE_DATA_USAGE_BYTES,
     PROFILE_DEVICES_COUNT,
@@ -413,6 +417,11 @@ _WPA3_MODES: tuple[str, ...] = ("WPA2", "WPA2_WPA3", "WPA3")
 # (`network.multistatic_ip`, `user.conversations_token`); `per_eero` is a
 # list, not a CRUD dict, and is skipped by its own explicit check (§11.9).
 _PERMISSION_SKIP_SUFFIXES: tuple[str, ...] = (".password", ".multi_ssid")
+# Permissions ``role`` of a non-owner (eero Multi-Admin) network, verified by
+# the v8 probe. The owner role value is unobserved, so only this value means
+# "admin".
+_ADMIN_ROLE = "standard-admin"
+
 _PERMISSION_SKIP_KEYS: frozenset[str] = frozenset(
     {"network.multistatic_ip", "user.conversations_token"}
 )
@@ -1263,6 +1272,13 @@ class EeroCollector:
         self._cached_data: dict[str, Any] = {}
         self._is_premium: bool = False
         self._networks_count: int = 0
+        self._include_admin_networks: bool = cfg.include_admin_networks
+        # Admin networks skipped in the previous successful enumeration, so a
+        # change can be logged once; None until the first enumeration.
+        self._last_excluded_count: int | None = None
+        # Per-cycle stash of successful get_permissions() responses fetched
+        # while classifying networks, reused by the permissions family.
+        self._permissions_prefetch: dict[str, Any] = {}
         self._collection_interval: int = cfg.collection_interval
         # Number of eero API requests issued so far in the collection cycle
         # currently in progress. Reset at the start of collect(), published
@@ -1324,6 +1340,16 @@ class EeroCollector:
     async def collect(self) -> bool:
         """Collect metrics from the eero API.
 
+        Enumeration is ``get_networks()`` = 2 GETs per cycle (``/networks`` +
+        ``/account``, the latter merging in eero Multi-Admin networks). With
+        ``include_admin_networks`` off (default) and more than one network
+        visible, one extra ``get_permissions`` GET per network classifies
+        owned vs admin (role ``standard-admin``); the response is reused by
+        the permissions family when the extended tier is on, so it costs
+        nothing there. With the option on, one cached ``get_account()`` call
+        detects a silently-dropped admin list (no extra HTTP when /account
+        succeeded).
+
         Default GET budget per network per cycle (§9 of the v8 probe shape
         summary): 2 (account+networks) + network envelope (1) + eeros (1,
         skipped when `eeros_from_envelope`) + devices (1) + profiles (1) +
@@ -1369,6 +1395,7 @@ class EeroCollector:
         self.last_error_kind = None
         self._api_requests_this_cycle = 0
         self._wan_burst_wait_this_cycle = 0.0
+        self._permissions_prefetch = {}
         _UNVERIFIED_KEYS_LOGGED_THIS_CYCLE.clear()
         self._series.reset_cycle()
 
@@ -1380,16 +1407,42 @@ class EeroCollector:
                 get_retries=self._get_retries,
             ) as client:
                 self._api_requests_this_cycle += 1
-                networks = await client.get_networks()
+                try:
+                    networks = await client.get_networks()
+                except (EeroAPIError, EeroAuthError) as e:
+                    # /account errors propagate from the SDK when /networks is
+                    # empty: record the failure, then let the cycle fail.
+                    _record_api_result("networks", e)
+                    raise
                 _record_api_result("networks", None)
 
                 if not networks:
                     _LOGGER.warning("No networks found")
                     return False
 
-                # Track total networks count
+                if self._include_admin_networks:
+                    # The SDK silently drops admin networks if its /account
+                    # read failed; the (cached) get_account() call surfaces
+                    # that, and an incomplete list must fail the cycle.
+                    _account, account_exc = await self._api_get("account", client.get_account())
+                    if account_exc is not None:
+                        raise account_exc
+
+                # Track total networks count (visible, before filtering)
                 self._networks_count = len(networks)
                 ACCOUNT_NETWORKS_COUNT.set(self._networks_count)
+
+                excluded = 0
+                if not self._include_admin_networks and len(networks) > 1:
+                    networks, excluded = await self._drop_admin_networks(client, networks)
+                ACCOUNT_NETWORKS_EXCLUDED_COUNT.set(excluded)
+                # Log on change only, and never a "skipping 0" line at startup.
+                if excluded != (self._last_excluded_count or 0):
+                    _LOGGER.info(
+                        "Skipping %d admin network(s); set include_admin_networks to scrape them",
+                        excluded,
+                    )
+                    self._last_excluded_count = excluded
 
                 for network_data in networks:
                     await self._collect_network_metrics(client, network_data)
@@ -1444,6 +1497,43 @@ class EeroCollector:
             _LOGGER.info(f"Collection completed in {duration:.2f}s (success={success})")
 
         return success
+
+    @staticmethod
+    def _network_id_of(network_data: dict[str, Any]) -> str:
+        """Return a network entry's id as ``str`` (``""`` when it has none)."""
+        raw_id = network_data.get("id")
+        return str(raw_id) if raw_id else _extract_id_from_url(network_data.get("url", ""))
+
+    async def _drop_admin_networks(
+        self, client: EeroClient, networks: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Drop eero Multi-Admin networks from the enumerated list.
+
+        The SDK gives no owned/admin marker, so each network's permissions
+        ``role`` is read: only ``"standard-admin"`` means admin; anything
+        else (other value, missing, failed read) counts as non-admin. If
+        every network is admin the whole list is kept (that is what an
+        account owning nothing has always scraped). Successful permissions
+        responses are stashed for the permissions family to reuse.
+
+        Returns:
+            ``(kept_networks, excluded_count)``.
+        """
+        admin_flags: list[bool] = []
+        for network_data in networks:
+            network_id = self._network_id_of(network_data)
+            is_admin = False
+            if network_id:
+                data, exc = await self._api_get("permissions", client.get_permissions(network_id))
+                if exc is None and isinstance(data, dict):
+                    self._permissions_prefetch[network_id] = data
+                    is_admin = data.get("role") == _ADMIN_ROLE
+            admin_flags.append(is_admin)
+
+        if all(admin_flags):
+            return networks, 0
+        kept = [n for n, is_admin in zip(networks, admin_flags, strict=True) if not is_admin]
+        return kept, len(networks) - len(kept)
 
     async def _collect_network_metrics(
         self,
@@ -1677,12 +1767,53 @@ class EeroCollector:
     ) -> None:
         """Collect the `per_profile` tier, fetching profiles if the core read did not."""
         profiles_for_tier = profiles
+        fetched_ok = profiles is not None
         if profiles_for_tier is None:
             profiles_for_tier, _exc = await self._api_get(
                 "profiles", client.get_profiles(network_id)
             )
+            fetched_ok = _exc is None and isinstance(profiles_for_tier, list)
             profiles_for_tier = profiles_for_tier or []
         await self._collect_per_profile_metrics(client, network_id, profiles_for_tier)
+        if fetched_ok:
+            self._collect_profile_content_filters(network_id, profiles_for_tier)
+
+    def _collect_profile_content_filters(
+        self, network_id: str, profiles: list[dict[str, Any]]
+    ) -> None:
+        """Emit `eero_profile_content_filter_enabled` from the profiles list (0 extra GETs).
+
+        Reads `unified_content_filters.dns_policies.<flag>` for the closed
+        `PROFILE_CONTENT_FILTER_FLAGS` set -- the same flags
+        `get_profile_dns_policies` returns, without one GET per profile. Only
+        bools are exported; unknown keys are ignored. Called only after a
+        successful profiles read, so pruning never erases data on a failure.
+        """
+        for idx, profile in enumerate(profiles):
+            try:
+                if not isinstance(profile, dict):
+                    continue
+                profile_id = _extract_id_from_url(profile.get("url", ""))
+                if not profile_id:
+                    continue
+                ucf = profile.get("unified_content_filters")
+                flags = ucf.get("dns_policies") if isinstance(ucf, dict) else None
+                if not isinstance(flags, dict):
+                    continue
+                for flag in PROFILE_CONTENT_FILTER_FLAGS:
+                    value = flags.get(flag)
+                    if isinstance(value, bool):
+                        self._track(
+                            PROFILE_CONTENT_FILTER_ENABLED,
+                            network_id=network_id,
+                            profile_id=profile_id,
+                            filter=flag,
+                        ).set(1 if value else 0)
+            except Exception as exc:
+                _LOGGER.warning(
+                    "Skipping profile content filters %d: %s: %s", idx, type(exc).__name__, exc
+                )
+        self._series.prune(PROFILE_CONTENT_FILTER_ENABLED, {"network_id": network_id})
 
     def _collect_network_summary(
         self,
@@ -3210,6 +3341,16 @@ class EeroCollector:
                 1 if ad_block else 0
             )
 
+        # The DNS-policy subsystem's own switch -- not a capability: a network
+        # can be `capable` of content filtering with the subsystem off.
+        dns_policies_enabled = (
+            premium_dns.get("dns_policies_enabled") if isinstance(premium_dns, dict) else None
+        )
+        if isinstance(dns_policies_enabled, bool):
+            NETWORK_DNS_POLICIES_ENABLED.labels(network_id=network_id, name=network_name).set(
+                1 if dns_policies_enabled else 0
+            )
+
         # `eero_network_auto_update_enabled` was removed in 4.0.0 -- neither
         # `auto_update` nor `auto_update_enabled` exists on the envelope
         # (§11.11); `updates.*` carries per-update state, not an auto-update
@@ -3885,10 +4026,12 @@ class EeroCollector:
         `user.conversations_token` are redacted-class keys and skipped;
         `per_eero` is a list, not a CRUD dict, and skipped here too.
         """
-        data, exc = await self._api_get("permissions", client.get_permissions(network_id))
-        if exc is not None:
-            _LOGGER.debug(f"Failed to get permissions: {exc}")
-            return
+        data = self._permissions_prefetch.pop(network_id, None)
+        if data is None:
+            data, exc = await self._api_get("permissions", client.get_permissions(network_id))
+            if exc is not None:
+                _LOGGER.debug(f"Failed to get permissions: {exc}")
+                return
 
         role = data.get("role")
         if role:

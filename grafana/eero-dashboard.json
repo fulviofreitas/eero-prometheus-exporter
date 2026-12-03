@@ -1259,28 +1259,33 @@
           "legendFormat": "Eero Plus"
         },
         {
-          "expr": "max(eero_network_ad_block_enabled{network_id=~\"$network_id\"})",
+          "expr": "max(eero_network_dns_policies_enabled{network_id=~\"$network_id\"})",
           "refId": "D",
+          "legendFormat": "DNS policies"
+        },
+        {
+          "expr": "max(eero_network_ad_block_enabled{network_id=~\"$network_id\"})",
+          "refId": "E",
           "legendFormat": "Ad blocking"
         },
         {
           "expr": "max(eero_network_malware_block_enabled{network_id=~\"$network_id\"})",
-          "refId": "E",
+          "refId": "F",
           "legendFormat": "Malware blocking"
         },
         {
           "expr": "max(eero_network_custom_dns_enabled{network_id=~\"$network_id\"})",
-          "refId": "F",
+          "refId": "G",
           "legendFormat": "Custom DNS"
         },
         {
           "expr": "max(eero_network_dns_caching_enabled{network_id=~\"$network_id\"})",
-          "refId": "G",
+          "refId": "H",
           "legendFormat": "DNS caching"
         },
         {
           "expr": "max(eero_network_upnp_enabled{network_id=~\"$network_id\"})",
-          "refId": "H",
+          "refId": "I",
           "legendFormat": "UPnP"
         }
       ],
@@ -8620,6 +8625,11 @@
               "expr": "sum(eero_account_networks_count)",
               "refId": "B",
               "legendFormat": "Networks in account"
+            },
+            {
+              "expr": "sum(eero_account_networks_excluded_count)",
+              "refId": "C",
+              "legendFormat": "Admin networks skipped"
             }
           ],
           "gridPos": {
@@ -9497,7 +9507,7 @@
       ]
     },
     {
-      "id": 103,
+      "id": 105,
       "type": "row",
       "title": "Per-profile (--include-per-profile)",
       "collapsed": true,
@@ -9658,11 +9668,158 @@
             "x": 12,
             "y": 118
           }
+        },
+        {
+          "id": 103,
+          "type": "bargauge",
+          "title": "Content filters on per profile",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "mappings": [],
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "displayMode": "gradient",
+            "orientation": "horizontal",
+            "namePlacement": "left",
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "text",
+            "minVizHeight": 14,
+            "minVizWidth": 8,
+            "maxVizHeight": 22,
+            "text": {
+              "titleSize": 12,
+              "valueSize": 14
+            },
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "max by (name) ((count by (network_id, profile_id) (eero_profile_content_filter_enabled{network_id=~\"$network_id\"} == 1)) * on (network_id, profile_id) group_left(name) topk by (network_id, profile_id) (1, group by (network_id, profile_id, name) (eero_profile_paused{network_id=~\"$network_id\"})))",
+              "refId": "A",
+              "legendFormat": "{{name}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "description": "Flags are inert while 'DNS policies' (eero_network_dns_policies_enabled) is off.",
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 126
+          }
+        },
+        {
+          "id": 104,
+          "type": "bargauge",
+          "title": "Profiles per content filter",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "mappings": [],
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "displayMode": "gradient",
+            "orientation": "horizontal",
+            "namePlacement": "left",
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "text",
+            "minVizHeight": 14,
+            "minVizWidth": 8,
+            "maxVizHeight": 22,
+            "text": {
+              "titleSize": 12,
+              "valueSize": 14
+            },
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "count by (filter) (eero_profile_content_filter_enabled{network_id=~\"$network_id\"} == 1)",
+              "refId": "A",
+              "legendFormat": "{{filter}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 126
+          }
         }
       ]
     },
     {
-      "id": 106,
+      "id": 108,
       "type": "row",
       "title": "Per-device (--include-per-device)",
       "collapsed": true,
@@ -9674,7 +9831,7 @@
       },
       "panels": [
         {
-          "id": 104,
+          "id": 106,
           "type": "bargauge",
           "title": "Top 10 device insights",
           "datasource": {
@@ -9747,7 +9904,7 @@
           }
         },
         {
-          "id": 105,
+          "id": 107,
           "type": "timeseries",
           "title": "Device insights by type",
           "datasource": {
@@ -9827,7 +9984,7 @@
       ]
     },
     {
-      "id": 109,
+      "id": 111,
       "type": "row",
       "title": "Per-eero (--include-per-eero)",
       "collapsed": true,
@@ -9839,7 +9996,7 @@
       },
       "panels": [
         {
-          "id": 107,
+          "id": 109,
           "type": "timeseries",
           "title": "Wireless connections per eero",
           "datasource": {
@@ -9959,7 +10116,7 @@
           }
         },
         {
-          "id": 108,
+          "id": 110,
           "type": "state-timeline",
           "title": "OUI check",
           "datasource": {
@@ -10046,7 +10203,7 @@
       ]
     },
     {
-      "id": 114,
+      "id": 116,
       "type": "row",
       "title": "Unverified shapes (--include-unverified)",
       "collapsed": true,
@@ -10058,7 +10215,7 @@
       },
       "panels": [
         {
-          "id": 110,
+          "id": 112,
           "type": "timeseries",
           "title": "Routing table sizes",
           "datasource": {
@@ -10151,7 +10308,7 @@
           }
         },
         {
-          "id": 111,
+          "id": 113,
           "type": "timeseries",
           "title": "Backup, cellular & schedules",
           "datasource": {
@@ -10249,7 +10406,7 @@
           }
         },
         {
-          "id": 112,
+          "id": 114,
           "type": "state-timeline",
           "title": "Unverified flags",
           "datasource": {
@@ -10368,7 +10525,7 @@
           }
         },
         {
-          "id": 113,
+          "id": 115,
           "type": "state-timeline",
           "title": "Backup access points",
           "datasource": {
@@ -10455,7 +10612,7 @@
       ]
     },
     {
-      "id": 119,
+      "id": 121,
       "type": "row",
       "title": "WAN throughput (--wan-burst)",
       "collapsed": true,
@@ -10467,7 +10624,7 @@
       },
       "panels": [
         {
-          "id": 115,
+          "id": 117,
           "type": "timeseries",
           "title": "WAN throughput (burst sample)",
           "datasource": {
@@ -10551,7 +10708,7 @@
           }
         },
         {
-          "id": 116,
+          "id": 118,
           "type": "stat",
           "title": "Sample age",
           "datasource": {
@@ -10618,7 +10775,7 @@
           }
         },
         {
-          "id": 117,
+          "id": 119,
           "type": "stat",
           "title": "Burst sampling",
           "datasource": {
@@ -10680,7 +10837,7 @@
           }
         },
         {
-          "id": 118,
+          "id": 120,
           "type": "stat",
           "title": "Settle wait (last cycle)",
           "datasource": {

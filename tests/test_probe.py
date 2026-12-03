@@ -240,6 +240,7 @@ class TestAllowlist:
             "eero-ouicheck",
             "device-labels",
             "profile-schedules",
+            "profile-dns-policies",
         }
         assert required <= {step.label for step in PROBE_STEPS}
 
