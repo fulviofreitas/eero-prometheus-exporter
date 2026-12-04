@@ -126,7 +126,6 @@ async def test_sqm_premium_guest_fed_from_envelope() -> None:
         NETWORK_PREMIUM_ENABLED.labels(network_id="999001", name="Test Network")._value.get() == 1
     )
     assert NETWORK_GUEST_ENABLED.labels(network_id="999001", name="Test Network")._value.get() == 0
-    assert collector._is_premium is True
 
 
 @pytest.mark.asyncio

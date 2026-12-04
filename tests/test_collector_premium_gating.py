@@ -201,11 +201,12 @@ async def test_no_premium_still_emits_network_premium_enabled() -> None:
     assert NETWORK_PREMIUM_ENABLED.labels(network_id=NET, name="Test Network")._value.get() == 1
 
 
-async def test_no_premium_gauge_follows_the_envelope() -> None:
+async def test_no_premium_gauge_follows_the_envelope_without_entitlements() -> None:
+    """With the extended tier off there is no entitlements read: envelope fallback."""
     client = _client(premium=False)
     NETWORK_PREMIUM_ENABLED.clear()
 
-    await _run(client, _cfg(include_premium=False))
+    await _run(client, _cfg(include_premium=False, include_extended=False))
 
     assert NETWORK_PREMIUM_ENABLED.labels(network_id=NET, name="Test Network")._value.get() == 0
 
@@ -344,9 +345,8 @@ async def test_current_usage_runs_when_envelope_says_not_premium() -> None:
     client = _client(premium=False)
     before = _statuses()
 
-    collector = await _run(client, _cfg())
+    await _run(client, _cfg())
 
-    assert collector._is_premium is False
     assert _delta(before)["current_usage"] == 1
     assert any(c.kwargs.get("cadence") == "hourly" for c in client.get_data_usage.await_args_list)
 
@@ -429,3 +429,230 @@ async def test_pruning_one_network_leaves_another_alone() -> None:
 
     assert _series_for(INSIGHTS_ADBLOCK_TOTAL, "other-net") == 1
     INSIGHTS_ADBLOCK_TOTAL.remove("other-net", "adblock")
+
+
+# ---------------------------------------------------------------------------
+# Entitlement gate (probe 2026-12-04: unsubscribed -> `entitlements == []`)
+# ---------------------------------------------------------------------------
+
+UNSUBSCRIBED: dict[str, Any] = {"entitlements": [], "features": {}}
+GATED_LABELS = set(PREMIUM_ENDPOINT_PRODUCT)
+
+
+def _with_entitlements(client: Any, payload: Any) -> Any:
+    client.get_entitlement_features = AsyncMock(return_value=payload)
+    return client
+
+
+def _gated_calls(client: Any) -> int:
+    return sum(_insight_calls(client).values())
+
+
+def _premium_value(network_id: str = NET, name: str = "Test Network") -> float:
+    return NETWORK_PREMIUM_ENABLED.labels(network_id=network_id, name=name)._value.get()
+
+
+def _premium_series(network_id: str = NET) -> list[tuple[str, ...]]:
+    return [key for key in NETWORK_PREMIUM_ENABLED._metrics if key[0] == network_id]
+
+
+async def test_empty_entitlements_skip_all_six_labels_with_no_rejected_call() -> None:
+    client = _with_entitlements(_client(), UNSUBSCRIBED)
+    before = _statuses()
+
+    await _run(client, _cfg())
+
+    assert _gated_calls(client) == 0
+    seen = _delta(before)
+    for label in GATED_LABELS:
+        assert label not in seen
+
+
+async def test_active_entitlement_attempts_every_read() -> None:
+    client = _client()  # fixture entitlements: one Active entitlement
+
+    await _run(client, _cfg())
+
+    assert _insight_calls(client) == {"insights": 9, "channel_utilization": 1}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"features": {}},  # key missing
+        {"entitlements": None},
+        {"entitlements": {}},  # not a list
+        {"entitlements": "none"},
+        ["not", "a", "dict"],
+        {"entitlements": [{"state": "Expired"}]},  # non-empty, unobserved state
+    ],
+)
+async def test_unknown_entitlement_shapes_fail_open(payload: Any) -> None:
+    client = _with_entitlements(_client(), payload)
+
+    await _run(client, _cfg())
+
+    assert _insight_calls(client) == {"insights": 9, "channel_utilization": 1}
+
+
+async def test_failed_entitlement_read_fails_open() -> None:
+    client = _client()
+    client.get_entitlement_features = AsyncMock(side_effect=EeroPremiumRequiredError("no"))
+
+    await _run(client, _cfg())
+
+    assert _insight_calls(client) == {"insights": 9, "channel_utilization": 1}
+    assert client.get_entitlement_features.await_count == 1
+
+
+async def test_extended_off_means_no_gate_and_no_entitlement_read() -> None:
+    client = _with_entitlements(_client(), UNSUBSCRIBED)
+
+    await _run(client, _cfg(include_extended=False))
+
+    client.get_entitlement_features.assert_not_awaited()
+    assert client.get_insights.await_count == 3
+    assert client.get_channel_utilization.await_count == 1
+
+
+async def test_exactly_one_entitlement_get_per_network_per_cycle() -> None:
+    client = _client()
+    collector = await _run(client, _cfg())
+    assert client.get_entitlement_features.await_count == 1
+
+    await _run(client, _cfg(), collector)
+    assert client.get_entitlement_features.await_count == 2  # one more, not two
+
+
+async def test_entitlements_family_still_exported_from_the_shared_read() -> None:
+    from eero_exporter.metrics import NETWORK_FEATURE_ENTITLED
+
+    await _run(_client(), _cfg())
+
+    assert any(key[0] == NET for key in NETWORK_FEATURE_ENTITLED._metrics)
+
+
+async def test_entitlements_are_read_before_insights_and_rf() -> None:
+    client = _client()
+    order: list[str] = []
+
+    for name in ("get_entitlement_features", "get_insights", "get_channel_utilization"):
+        original = getattr(client, name)
+
+        async def spy(*a: Any, _n: str = name, _o: Any = original, **kw: Any) -> Any:
+            order.append(_n)
+            return await _o(*a, **kw)
+
+        setattr(client, name, AsyncMock(side_effect=spy))
+
+    await _run(client, _cfg())
+
+    assert order[0] == "get_entitlement_features"
+    assert order.count("get_entitlement_features") == 1
+
+
+async def test_default_budget_is_29_when_subscribed() -> None:
+    await _run(_client(), _cfg(include_per_device=False))
+
+    assert EXPORTER_API_REQUESTS_LAST_CYCLE._value.get() == 29
+
+
+async def test_unsubscribed_budget_is_29_minus_the_seven_default_tier_reads() -> None:
+    client = _with_entitlements(_client(), UNSUBSCRIBED)
+
+    await _run(client, _cfg(include_per_device=False))
+
+    assert EXPORTER_API_REQUESTS_LAST_CYCLE._value.get() == 29 - 7
+
+
+async def test_gate_prunes_series_and_lifts_when_entitlements_return() -> None:
+    collector = await _run(_client(), _cfg())
+    assert _series_for(INSIGHTS_ADBLOCK_TOTAL) > 0
+
+    gated = _with_entitlements(_client(), UNSUBSCRIBED)
+    await _run(gated, _cfg(), collector)
+    assert _series_for(INSIGHTS_ADBLOCK_TOTAL) == 0
+    assert _series_for(EERO_CHANNEL_UTILIZATION_AVG_PERCENT) == 0
+
+    back = _client()
+    await _run(back, _cfg(), collector)
+    assert back.get_insights.await_count == 3
+    assert _series_for(INSIGHTS_ADBLOCK_TOTAL) > 0
+
+
+async def test_gate_flip_is_logged_once_without_the_network_id(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="eero_exporter.collector")
+    collector = EeroCollector(session_file="/tmp/session.json", config=_cfg())  # nosec B108
+
+    for _ in range(3):
+        await _run(_with_entitlements(_client(), UNSUBSCRIBED), _cfg(), collector)
+
+    flips = [r for r in caplog.records if "subscription-gated reads" in r.getMessage()]
+    assert len(flips) == 1
+    assert "insights" in flips[0].getMessage()
+    assert NET not in flips[0].getMessage()
+
+
+async def test_gate_applies_only_to_the_unsubscribed_network() -> None:
+    collector = EeroCollector(session_file="/tmp/session.json", config=_cfg())  # nosec B108
+    collector._unsubscribed_networks.add("other-net")
+
+    assert collector._premium_blocked("other-net", "insights") is True
+    assert collector._premium_blocked(NET, "insights") is False
+
+
+# ---------------------------------------------------------------------------
+# eero_network_premium_enabled from entitlements
+# ---------------------------------------------------------------------------
+
+
+async def test_premium_enabled_is_1_for_an_active_entitlement() -> None:
+    await _run(_client(premium=False), _cfg())  # envelope says no; entitlements win
+
+    assert _premium_value() == 1
+
+
+async def test_premium_enabled_is_0_for_empty_entitlements_despite_the_envelope() -> None:
+    await _run(_with_entitlements(_client(premium=True), UNSUBSCRIBED), _cfg())
+
+    assert _premium_value() == 0
+
+
+async def test_premium_enabled_unset_for_an_unobserved_state_and_stale_removed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    collector = await _run(_client(), _cfg())
+    assert _premium_series() != []
+
+    caplog.set_level("DEBUG", logger="eero_exporter.collector")
+    unknown = _with_entitlements(_client(), {"entitlements": [{"state": "Grace"}], "features": {}})
+    await _run(unknown, _cfg(), collector)
+
+    assert _premium_series() == []
+    assert any("Grace" in r.getMessage() for r in caplog.records)
+
+
+async def test_premium_enabled_envelope_fallback_when_extended_off() -> None:
+    await _run(
+        _with_entitlements(_client(premium=False), UNSUBSCRIBED), _cfg(include_extended=False)
+    )
+    assert _premium_value() == 0
+    await _run(_client(premium=True), _cfg(include_extended=False))
+    assert _premium_value() == 1
+
+
+async def test_premium_enabled_envelope_fallback_when_the_read_failed() -> None:
+    client = _client(premium=True)
+    client.get_entitlement_features = AsyncMock(side_effect=EeroPremiumRequiredError("no"))
+
+    await _run(client, _cfg())
+
+    assert _premium_value() == 1
+
+
+async def test_premium_enabled_still_emitted_under_no_premium() -> None:
+    await _run(_with_entitlements(_client(), UNSUBSCRIBED), _cfg(include_premium=False))
+
+    assert _premium_value() == 0
