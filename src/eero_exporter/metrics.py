@@ -76,6 +76,12 @@ _FAMILY_INCLUDE_FLAG: dict[str, str] = {
     "wan_burst": "wan_burst",
 }
 
+#: The subscription-gated products (verified to reject unsubscribed accounts
+#: with ``error.premium.user_not_subscribed``). Each has an
+#: ``include_premium_<product>`` config flag; also the closed ``product`` label
+#: set of the premium-backoff gauge.
+PREMIUM_PRODUCTS: tuple[str, ...] = ("insights", "channel_utilization")
+
 
 @dataclass(frozen=True)
 class MetricProvenance:

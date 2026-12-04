@@ -102,16 +102,18 @@ async def test_expected_states_never_touch_scrape_errors(exc: Exception) -> None
 
 
 @pytest.mark.asyncio
-async def test_premium_required_resets_is_premium_for_the_cycle() -> None:
+async def test_premium_required_does_not_flip_is_premium() -> None:
+    """A rejected read no longer flips the flag: gating is by the product gate, not this."""
     collector = EeroCollector(session_file="/tmp/session.json")  # nosec B108
     collector._is_premium = True
 
     async def _raise() -> None:
         raise EeroPremiumRequiredError("plus only")
 
-    await collector._api_get("premium_probe", _raise())
+    _result, exc = await collector._api_get("premium_probe", _raise())
 
-    assert collector._is_premium is False
+    assert isinstance(exc, EeroPremiumRequiredError)
+    assert collector._is_premium is True
 
 
 def _mock_client_raising_on_get_networks(exc: Exception) -> MagicMock:

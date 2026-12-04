@@ -519,7 +519,38 @@ def serve(
         "--include-premium/--no-premium",
         envvar=envvar_name("--include-premium"),
         show_envvar=True,
-        help="Include premium-feature metrics",
+        help=(
+            "Master switch for every subscription-gated read (insights, channel utilization, "
+            "advanced content filter, current usage); --no-premium overrides the per-product flags"
+        ),
+    ),
+    include_premium_insights: bool | None = typer.Option(
+        None,
+        "--include-premium-insights/--no-premium-insights",
+        envvar=envvar_name("--include-premium-insights"),
+        show_envvar=True,
+        help=(
+            "Read the subscription-gated insights (network, profile, device); "
+            "--no-premium overrides this"
+        ),
+    ),
+    include_premium_channel_utilization: bool | None = typer.Option(
+        None,
+        "--include-premium-channel-utilization/--no-premium-channel-utilization",
+        envvar=envvar_name("--include-premium-channel-utilization"),
+        show_envvar=True,
+        help=(
+            "Read the subscription-gated channel utilization; --no-premium overrides this "
+            "(the free radio channel stats are unaffected)"
+        ),
+    ),
+    premium_backoff_max: int | None = typer.Option(
+        None,
+        "--premium-backoff-max",
+        envvar=envvar_name("--premium-backoff-max"),
+        show_envvar=True,
+        min=0,
+        help="Cap in seconds on the retry backoff after a subscription rejection; 0 disables it",
     ),
     include_ethernet: bool | None = typer.Option(
         None,
@@ -723,6 +754,9 @@ def serve(
         include_profiles=include_profiles,
         include_data_usage=include_data_usage,
         include_premium=include_premium,
+        include_premium_insights=include_premium_insights,
+        include_premium_channel_utilization=include_premium_channel_utilization,
+        premium_backoff_max=premium_backoff_max,
         include_ethernet=include_ethernet,
         include_thread=include_thread,
         include_port_forwards=include_port_forwards,
