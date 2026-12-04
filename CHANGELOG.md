@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [4.10.0](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.9.0...v4.10.0) (2026-12-04)
+
+### ✨ Features
+
+* premium gating (--no-premium, per-product flags, entitlement gate, backoff) ([#177](https://github.com/fulviofreitas/eero-prometheus-exporter/issues/177)) ([fc51a49](https://github.com/fulviofreitas/eero-prometheus-exporter/commit/fc51a49209160d530866164e0f144ebc79307f1b))
+
 ## [4.9.0](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.8.0...v4.9.0) (2026-12-03)
 
 ### ✨ Features
