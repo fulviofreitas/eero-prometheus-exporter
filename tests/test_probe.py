@@ -666,6 +666,24 @@ class TestExecuteSteps:
         assert ctx.device_mac == "aa:bb:cc:dd:ee:ff"
         assert ctx.profile_id == "77"
 
+    @pytest.mark.parametrize(
+        ("entry", "expected"),
+        [
+            # /networks shape observed 2026-12-04: a bare int id, no url.
+            ({"id": 9999424, "name": "N"}, "9999424"),
+            ({"id": "abc123"}, "abc123"),
+            # /account-sourced entries carry only a url.
+            ({"url": "/2.2/networks/4242"}, "4242"),
+            # A bool is not an id; fall back to the url.
+            ({"id": True, "url": "/2.2/networks/5"}, "5"),
+            ({"id": "", "url": "/2.2/networks/6"}, "6"),
+        ],
+    )
+    def test_network_id_from_id_or_url(self, entry: dict[str, Any], expected: str) -> None:
+        ctx = ProbeContext(start="s", end="e")
+        probe_mod._extract_network(ctx, {"data": {"networks": [entry]}})
+        assert ctx.network_id == expected
+
     async def test_channel_utilization_is_a_single_unguarded_step(self) -> None:
         meter = RequestMeter(budget=10, rate=0)
         client = FakeClient(meter, {})

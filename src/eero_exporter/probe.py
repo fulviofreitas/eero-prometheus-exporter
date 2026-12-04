@@ -840,10 +840,18 @@ def _first_mapping(payload: Any, *keys: str) -> Mapping[str, Any] | None:
 
 
 def _extract_network(ctx: ProbeContext, payload: Any) -> None:
-    """Record the first network's id from ``get_networks()``."""
+    """Record the first network's id from ``get_networks()``.
+
+    ``/networks`` entries carry a bare ``id`` (an int, observed 2026-12-04) and
+    no ``url``; ``/account``-sourced entries carry only ``url``. Accept either.
+    """
     item = _first_mapping(payload, "networks")
     if item is not None:
-        ctx.network_id = _id_from_url(item.get("url")) or ctx.network_id
+        raw_id = item.get("id")
+        if isinstance(raw_id, (int, str)) and not isinstance(raw_id, bool) and str(raw_id):
+            ctx.network_id = str(raw_id)
+        else:
+            ctx.network_id = _id_from_url(item.get("url")) or ctx.network_id
 
 
 def _extract_eero(ctx: ProbeContext, payload: Any) -> None:
