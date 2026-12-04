@@ -5,8 +5,9 @@ import inspect
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -138,6 +139,7 @@ from .metrics import (
     EXPORTER_API_REQUESTS_LAST_CYCLE,
     EXPORTER_COLLECTION_INTERVAL,
     EXPORTER_LAST_COLLECTION_TIMESTAMP,
+    EXPORTER_PREMIUM_BACKOFF_SECONDS,
     EXPORTER_SCRAPE_DURATION,
     EXPORTER_SCRAPE_ERRORS,
     GUEST_NETWORK_CONNECTED_CLIENTS,
@@ -204,6 +206,7 @@ from .metrics import (
     NETWORK_WPA3_ENABLED,
     PORT_FORWARD_ENABLED,
     PORT_FORWARD_INFO,
+    PREMIUM_PRODUCTS,
     PROFILE_BLOCKED_APPLICATIONS_COUNT,
     PROFILE_CONNECTED_DEVICES_COUNT,
     PROFILE_CONTENT_FILTER_ENABLED,
@@ -440,6 +443,71 @@ _SUBNET_BOOL_FIELDS: dict[str, Any] = {
 # The three insight types the API supports, shared by network-, profile-, and
 # device-level insights (§11.6).
 _INSIGHT_TYPES: tuple[str, ...] = ("adblock", "blocked", "inspected")
+
+#: `_api_get` endpoint label -> subscription product, for every read the eero
+#: API rejects with ``error.premium.user_not_subscribed`` on an unsubscribed
+#: account (probe 2026-12-04). Values are drawn from
+#: ``metrics.PREMIUM_PRODUCTS``. `dns_filter` and `current_usage` are not here:
+#: they work unsubscribed and are gated by ``include_premium`` alone.
+PREMIUM_ENDPOINT_PRODUCT: dict[str, str] = {
+    "insights_adblock": "insights",
+    "insights_blocked": "insights",
+    "insights_inspected": "insights",
+    "profiles_insights": "insights",
+    "devices_insights": "insights",
+    "channel_utilization": "channel_utilization",
+}
+
+#: First wait, in seconds, after a product is rejected with premium_required.
+_PREMIUM_BACKOFF_INITIAL = 3600
+
+
+class _PremiumBackoff:
+    """In-memory retry backoff for subscription-gated products.
+
+    Keyed by ``(network_id, product)``. A rejection parks the key for
+    ``interval`` seconds: 1 h the first time, doubled by every further
+    rejection, capped at ``max_seconds``. The entry outlives its wait (so the
+    next rejection doubles it) until :meth:`clear` is called on a success.
+    ``max_seconds == 0`` disables the whole mechanism.
+    """
+
+    def __init__(self, max_seconds: int, clock: Callable[[], float] = time.monotonic) -> None:
+        self._max = max_seconds
+        self._clock = clock
+        # key -> (monotonic time the wait ends, last wait in seconds)
+        self._entries: dict[tuple[str, str], tuple[float, float]] = {}
+
+    @property
+    def enabled(self) -> bool:
+        """True when ``max_seconds`` is above zero."""
+        return self._max > 0
+
+    def remaining(self, key: tuple[str, str]) -> float:
+        """Seconds left on ``key``'s wait; 0 when not parked."""
+        entry = self._entries.get(key)
+        if entry is None:
+            return 0.0
+        return max(0.0, entry[0] - self._clock())
+
+    def blocked(self, key: tuple[str, str]) -> bool:
+        """True while ``key`` is parked."""
+        return self.remaining(key) > 0
+
+    def reject(self, key: tuple[str, str]) -> float:
+        """Record a rejection and return the new wait in seconds (0 when disabled)."""
+        if not self.enabled:
+            return 0.0
+        previous = self._entries.get(key)
+        wait = _PREMIUM_BACKOFF_INITIAL if previous is None else previous[1] * 2
+        wait = float(min(wait, self._max))
+        self._entries[key] = (self._clock() + wait, wait)
+        return wait
+
+    def clear(self, key: tuple[str, str]) -> bool:
+        """Forget ``key``; True when it had an entry (i.e. it just recovered)."""
+        return self._entries.pop(key, None) is not None
+
 
 # Bound on `get_speed_tests(limit=...)` for the unverified tier's speed-test
 # history read (§9 #27) -- a small fixed window, not the full history.
@@ -1232,6 +1300,10 @@ class EeroCollector:
         self._include_devices = cfg.include_devices
         self._include_profiles = cfg.include_profiles
         self._include_premium = cfg.include_premium
+        self._include_premium_products: dict[str, bool] = {
+            "insights": cfg.include_premium_insights,
+            "channel_utilization": cfg.include_premium_channel_utilization,
+        }
         self._include_ethernet = cfg.include_ethernet
         self._include_thread = cfg.include_thread
         self._include_port_forwards = cfg.include_port_forwards
@@ -1270,7 +1342,6 @@ class EeroCollector:
 
         self._last_collection_time: float = 0
         self._cached_data: dict[str, Any] = {}
-        self._is_premium: bool = False
         self._networks_count: int = 0
         self._include_admin_networks: bool = cfg.include_admin_networks
         # Admin networks skipped in the previous successful enumeration, so a
@@ -1279,6 +1350,14 @@ class EeroCollector:
         # Per-cycle stash of successful get_permissions() responses fetched
         # while classifying networks, reused by the permissions family.
         self._permissions_prefetch: dict[str, Any] = {}
+        # Per-cycle stash of get_entitlement_features() results, read before
+        # the premium/insights/rf collection. `None` records a failed read so
+        # the entitlements family does not issue a second GET.
+        self._entitlements_prefetch: dict[str, dict[str, Any] | None] = {}
+        # Networks whose entitlements are verified empty (unsubscribed); kept
+        # across cycles so a change is logged once.
+        self._unsubscribed_networks: set[str] = set()
+        self._premium_backoff = _PremiumBackoff(cfg.premium_backoff_max)
         self._collection_interval: int = cfg.collection_interval
         # Number of eero API requests issued so far in the collection cycle
         # currently in progress. Reset at the start of collect(), published
@@ -1329,13 +1408,118 @@ class EeroCollector:
         try:
             result = await coro
         except EeroAPIError as e:
-            status = _record_api_result(endpoint, e)
-            if status == "premium_required":
-                self._is_premium = False
+            _record_api_result(endpoint, e)
             return None, e
         else:
             _record_api_result(endpoint, None)
             return result, None
+
+    def _premium_blocked(self, network_id: str, product: str) -> bool:
+        """Return True when ``product``'s reads must be skipped for ``network_id``.
+
+        Two conditions, which only ever turn reads off on top of the config
+        flags checked by :meth:`_premium_skipped`: the network's entitlements
+        were read this cycle and are empty (unsubscribed), or the product is
+        parked in the rejection backoff. Evaluated per call, so a product
+        that is rejected again on its retry skips its remaining reads.
+
+        Args:
+            network_id: The network about to be read.
+            product: One of :data:`PREMIUM_PRODUCTS`.
+        """
+        return network_id in self._unsubscribed_networks or self._premium_backoff.blocked(
+            (network_id, product)
+        )
+
+    def _premium_skipped(self, network_id: str, product: str) -> bool:
+        """Return True when a subscription-gated read of ``product`` is skipped.
+
+        True when ``--no-premium`` is set, the product's own flag is off, or
+        :meth:`_premium_blocked` says so. Family/tier flags are the callers'
+        business and are never consulted here.
+        """
+        return (
+            not self._include_premium
+            or not self._include_premium_products.get(product, True)
+            or self._premium_blocked(network_id, product)
+        )
+
+    async def _premium_get(
+        self, endpoint: str, network_id: str, call: Callable[[], Awaitable[Any]]
+    ) -> tuple[Any, Exception | None, bool]:
+        """Run a subscription-gated read unless its product is switched off.
+
+        Args:
+            endpoint: A key of :data:`PREMIUM_ENDPOINT_PRODUCT`.
+            network_id: The network being read.
+            call: Zero-argument factory returning the adapter coroutine. It is
+                not invoked when the read is skipped, so no un-awaited
+                coroutine is ever created.
+
+        Returns:
+            ``(result, exc, skipped)``. A skipped read returns
+            ``(None, None, True)`` without calling ``call``, counting a
+            request or recording an ``api_requests`` status; otherwise this is
+            :meth:`_api_get`'s ``(result, exc)`` plus ``False``.
+        """
+        product = PREMIUM_ENDPOINT_PRODUCT[endpoint]
+        if self._premium_skipped(network_id, product):
+            return None, None, True
+        result, exc = await self._api_get(endpoint, call())
+        key = (network_id, product)
+        if isinstance(exc, EeroPremiumRequiredError):
+            wait = self._premium_backoff.reject(key)
+            if wait > 0:
+                _LOGGER.info(
+                    "Premium product %s rejected (subscription required); " "not retrying for %d s",
+                    product,
+                    int(wait),
+                )
+                _LOGGER.debug("Premium product %s parked on network %s", product, network_id)
+        elif exc is None and self._premium_backoff.clear(key):
+            _LOGGER.info("Premium product %s accepted again; backoff cleared", product)
+            _LOGGER.debug("Premium product %s recovered on network %s", product, network_id)
+        return result, exc, False
+
+    async def _prefetch_entitlements(self, client: EeroClient, network_id: str) -> None:
+        """Read the network's entitlements once, before anything premium-gated.
+
+        Stashes the result for the premium-enabled gauge and the entitlements
+        family, and updates the entitlement gate. Fail-open: the network
+        counts as unsubscribed only when the response is a dict whose
+        ``entitlements`` is an empty list (the shape verified 2026-12-04).
+        A failed read, a malformed response or a non-empty list all leave the
+        reads enabled; the rejection backoff covers any that are refused.
+        """
+        data, exc = await self._api_get("entitlements", client.get_entitlement_features(network_id))
+        if exc is not None:
+            _LOGGER.debug(f"Failed to get entitlement features: {exc}")
+            self._entitlements_prefetch[network_id] = None
+        else:
+            self._entitlements_prefetch[network_id] = data if isinstance(data, dict) else None
+
+        stashed = self._entitlements_prefetch[network_id]
+        entitlements = stashed.get("entitlements") if stashed is not None else None
+        unsubscribed = isinstance(entitlements, list) and not entitlements
+        if unsubscribed == (network_id in self._unsubscribed_networks):
+            return
+        products = ", ".join(PREMIUM_PRODUCTS)
+        if unsubscribed:
+            self._unsubscribed_networks.add(network_id)
+            _LOGGER.info("No active subscription; skipping subscription-gated reads (%s)", products)
+        else:
+            self._unsubscribed_networks.discard(network_id)
+            _LOGGER.info("Subscription not known to be absent; reading %s again", products)
+        _LOGGER.debug("Entitlement gate changed on network %s: %s", network_id, unsubscribed)
+
+    def _publish_premium_backoff(self, network_id: str) -> None:
+        """Set the backoff gauge for every product on ``network_id`` (if enabled)."""
+        if not self._premium_backoff.enabled:
+            return
+        for product in PREMIUM_PRODUCTS:
+            self._series.observe(
+                EXPORTER_PREMIUM_BACKOFF_SECONDS, {"network_id": network_id, "product": product}
+            ).set(self._premium_backoff.remaining((network_id, product)))
 
     async def collect(self) -> bool:
         """Collect metrics from the eero API.
@@ -1396,6 +1580,7 @@ class EeroCollector:
         self._api_requests_this_cycle = 0
         self._wan_burst_wait_this_cycle = 0.0
         self._permissions_prefetch = {}
+        self._entitlements_prefetch = {}
         _UNVERIFIED_KEYS_LOGGED_THIS_CYCLE.clear()
         self._series.reset_cycle()
 
@@ -1446,6 +1631,9 @@ class EeroCollector:
 
                 for network_data in networks:
                     await self._collect_network_metrics(client, network_data)
+                # Retire backoff series of networks not collected this cycle
+                # (all of them when backoff is disabled: none were observed).
+                self._series.prune(EXPORTER_PREMIUM_BACKOFF_SECONDS, {})
 
             success = True
             # Standard Prometheus "up" metric pattern
@@ -1629,14 +1817,25 @@ class EeroCollector:
                 lambda: self._collect_profile_metrics(client, network_id),
             )
 
-        if self._include_premium:
+        # Entitlements are read before the premium, insights and rf collection:
+        # they feed the entitlement gate and the premium-enabled gauge. The
+        # extended entitlements family reuses this read (no second GET).
+        if self._include_extended:
             await self._isolated(
-                "premium",
+                "entitlements_prefetch",
                 network_id,
-                lambda: self._collect_premium_metrics(
-                    client, network_id, network_name, network_details
-                ),
+                lambda: self._prefetch_entitlements(client, network_id),
             )
+
+        # Always runs: the premium-enabled gauge is emitted under --no-premium
+        # too; `include_premium` gates only the reads inside.
+        await self._isolated(
+            "premium",
+            network_id,
+            lambda: self._collect_premium_metrics(
+                client, network_id, network_name, network_details
+            ),
+        )
 
         # NOTE (commit 4, metrics reorganisation): `_collect_thread_metrics`
         # (eero_thread_device_count/eero_thread_border_router) and
@@ -1689,6 +1888,8 @@ class EeroCollector:
                 network_id,
                 lambda: self._collect_per_device_metrics(client, network_id),
             )
+        # Last: it reports this cycle's rejections, whichever tier made them.
+        self._publish_premium_backoff(network_id)
 
         if self._include_per_eero:
             await self._isolated(
@@ -3647,22 +3848,56 @@ class EeroCollector:
         Premium detection no longer issues its own ``get_premium_status``
         GET -- ``premium_status``/``premium_details`` are read straight off
         the already-fetched network envelope (§11.1 of the v8 probe shape
-        summary). ``self._is_premium`` may still be forced to False mid-cycle
-        by ``_api_get`` if any other call raises ``EeroPremiumRequiredError``.
-        """
-        is_premium = _parse_premium_enabled(
-            network_details.get("premium_status"), network_details.get("premium_details")
-        )
-        self._is_premium = is_premium
-        NETWORK_PREMIUM_ENABLED.labels(network_id=network_id, name=network_name).set(
-            1 if is_premium else 0
-        )
+        summary).
 
-        if not self._is_premium:
+        The ``eero_network_premium_enabled`` gauge is always set, even under
+        ``--no-premium`` (it needs no subscription-gated call). Only the
+        reads are gated by ``include_premium``, and they no longer depend on
+        the envelope's premium flag: ``get_data_usage`` works unsubscribed.
+        """
+        value = self._premium_enabled_value(network_id, network_details)
+        if value is not None:
+            self._series.observe(
+                NETWORK_PREMIUM_ENABLED, {"network_id": network_id, "name": network_name}
+            ).set(value)
+        # Unset (unobserved entitlement state) or renamed: drop what was not
+        # written this cycle rather than leave a stale value.
+        self._series.prune(NETWORK_PREMIUM_ENABLED, {"network_id": network_id})
+
+        if not self._include_premium:
             return
 
         await self._collect_current_usage_metrics(client, network_id)
         await self._collect_backup_metrics(client, network_id)
+
+    def _premium_enabled_value(
+        self, network_id: str, network_details: dict[str, Any]
+    ) -> int | None:
+        """Value of ``eero_network_premium_enabled``, or None to leave it unset.
+
+        From the prefetched entitlements when they are a list: 1 when any
+        element is a dict with ``state == "Active"``, 0 when the list is empty,
+        and None for any other (unobserved) state, which is never guessed.
+        Without a usable list (extended tier off, read failed, malformed) it
+        falls back to the envelope's ``premium_status``/``premium_details``.
+        """
+        stashed = self._entitlements_prefetch.get(network_id)
+        entitlements = stashed.get("entitlements") if stashed is not None else None
+        if not isinstance(entitlements, list):
+            return int(
+                _parse_premium_enabled(
+                    network_details.get("premium_status"), network_details.get("premium_details")
+                )
+            )
+        if any(isinstance(e, dict) and e.get("state") == "Active" for e in entitlements):
+            return 1
+        if not entitlements:
+            return 0
+        states = sorted(
+            {str(e.get("state")) if isinstance(e, dict) else type(e).__name__ for e in entitlements}
+        )
+        _LOGGER.debug("Entitlements with no Active state (not mapped): %s", states)
+        return None
 
     async def _collect_current_usage_metrics(self, client: EeroClient, network_id: str) -> None:
         """Collect trailing-hour data usage summary metrics (replaces deprecated activity endpoint).
@@ -3864,9 +4099,11 @@ class EeroCollector:
         }
 
         for insight_type, metric in insight_metrics.items():
-            data, exc = await self._api_get(
+            data, exc, skipped = await self._premium_get(
                 f"insights_{insight_type}",
-                client.get_insights(
+                network_id,
+                partial(
+                    client.get_insights,
                     network_id,
                     start=start_str,
                     end=end_str,
@@ -3874,6 +4111,11 @@ class EeroCollector:
                     cadence="daily",
                 ),
             )
+            if skipped:
+                # A deliberate skip (not a failed read): retire the series the
+                # read would have refreshed instead of leaving them frozen.
+                self._series.prune(metric, {"network_id": network_id})
+                continue
             if exc is not None:
                 _LOGGER.debug(f"Failed to get {insight_type} insights: {exc}")
                 continue
@@ -3931,10 +4173,19 @@ class EeroCollector:
         `multi_ssid` and `one_password` have no `capability` key at all on
         the observed payload and are skipped rather than guessed at.
         """
-        data, exc = await self._api_get("entitlements", client.get_entitlement_features(network_id))
-        if exc is not None:
-            _LOGGER.debug(f"Failed to get entitlement features: {exc}")
-            return
+        if network_id in self._entitlements_prefetch:
+            # Read once per cycle by `_prefetch_entitlements`; a failed read
+            # (None) was already logged there and is not repeated.
+            data = self._entitlements_prefetch[network_id]
+            if data is None:
+                return
+        else:
+            data, exc = await self._api_get(
+                "entitlements", client.get_entitlement_features(network_id)
+            )
+            if exc is not None:
+                _LOGGER.debug(f"Failed to get entitlement features: {exc}")
+                return
 
         features = data.get("features")
         if isinstance(features, dict):
@@ -4204,9 +4455,11 @@ class EeroCollector:
         start_str = _format_utc_z(now - timedelta(hours=24))
 
         for insight_type in _INSIGHT_TYPES:
-            data, exc = await self._api_get(
+            data, exc, skipped = await self._premium_get(
                 "profiles_insights",
-                client.get_profiles_insights(
+                network_id,
+                partial(
+                    client.get_profiles_insights,
                     network_id,
                     start=start_str,
                     end=end_str,
@@ -4214,6 +4467,11 @@ class EeroCollector:
                     insight_type=insight_type,
                 ),
             )
+            if skipped:
+                scope = {"network_id": network_id, "type": insight_type}
+                self._series.prune(PROFILE_INSIGHTS_TOTAL, scope)
+                self._series.prune(PROFILE_INSIGHTS_DEVICES, scope)
+                continue
             if exc is not None:
                 _LOGGER.debug(f"Failed to get {insight_type} profile insights: {exc}")
                 continue
@@ -4258,10 +4516,18 @@ class EeroCollector:
         end_str = _format_utc_z(now)
         start_str = _format_utc_z(now - timedelta(hours=24))
 
-        data, exc = await self._api_get(
+        data, exc, skipped = await self._premium_get(
             "channel_utilization",
-            client.get_channel_utilization(network_id, start=start_str, end=end_str),
+            network_id,
+            lambda: client.get_channel_utilization(network_id, start=start_str, end=end_str),
         )
+        if skipped:
+            # A deliberate skip (not a failed read): nothing was re-observed
+            # this cycle, so this prunes the network's whole RF series.
+            for metric in _CHANNEL_UTILIZATION_PRUNE_METRICS:
+                self._series.prune(metric, {"network_id": network_id})
+            self._series.prune(EERO_EERO_ROLE_INFO, {"network_id": network_id})
+            return
         if exc is not None:
             _LOGGER.debug(f"Failed to get channel utilization: {exc}")
             return
@@ -4384,9 +4650,11 @@ class EeroCollector:
         start_str = _format_utc_z(now - timedelta(hours=24))
 
         for insight_type in _INSIGHT_TYPES:
-            data, exc = await self._api_get(
+            data, exc, skipped = await self._premium_get(
                 "devices_insights",
-                client.get_devices_insights(
+                network_id,
+                partial(
+                    client.get_devices_insights,
                     network_id,
                     start=start_str,
                     end=end_str,
@@ -4394,6 +4662,11 @@ class EeroCollector:
                     insight_type=insight_type,
                 ),
             )
+            if skipped:
+                self._series.prune(
+                    DEVICE_INSIGHTS_TOTAL, {"network_id": network_id, "type": insight_type}
+                )
+                continue
             if exc is not None:
                 _LOGGER.debug(f"Failed to get {insight_type} device insights: {exc}")
                 continue

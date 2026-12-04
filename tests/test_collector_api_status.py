@@ -101,19 +101,6 @@ async def test_expected_states_never_touch_scrape_errors(exc: Exception) -> None
     assert after == before
 
 
-@pytest.mark.asyncio
-async def test_premium_required_resets_is_premium_for_the_cycle() -> None:
-    collector = EeroCollector(session_file="/tmp/session.json")  # nosec B108
-    collector._is_premium = True
-
-    async def _raise() -> None:
-        raise EeroPremiumRequiredError("plus only")
-
-    await collector._api_get("premium_probe", _raise())
-
-    assert collector._is_premium is False
-
-
 def _mock_client_raising_on_get_networks(exc: Exception) -> MagicMock:
     client = MagicMock()
     client.__aenter__ = AsyncMock(return_value=client)

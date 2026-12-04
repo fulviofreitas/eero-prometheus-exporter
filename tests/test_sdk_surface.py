@@ -238,7 +238,7 @@ class TestEeroApi806Integration:
     def test_installed_sdk_meets_the_floor(self) -> None:
         version = importlib.metadata.version("eero-api")
         major, minor, patch = (int(part) for part in version.split(".")[:3])
-        assert (major, minor, patch) >= (8, 5, 2), version
+        assert (major, minor, patch) >= (8, 5, 3), version
         assert major == 8, "pyproject pins eero-api to the 8.x major"
 
     async def test_sdk_coerces_an_integer_network_id_to_str(

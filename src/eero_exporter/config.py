@@ -132,6 +132,15 @@ class ExporterConfig:
     include_blacklist: bool = True
     include_insights: bool = True
 
+    # Per-product switches for the subscription-gated reads. Each only ever
+    # turns reads off: `include_premium` (off) overrides both, and the
+    # family/tier flags (`include_insights`, `include_rf`, ...) still apply.
+    include_premium_insights: bool = True
+    include_premium_channel_utilization: bool = True
+    # Cap, in seconds, on the backoff after a premium_required rejection;
+    # 0 disables backoff.
+    premium_backoff_max: int = 86400
+
     include_speed_test: bool = False  # Off by default as it generates traffic
     speed_test_interval: int = 3600  # Run speed test every hour if enabled
 
@@ -186,6 +195,16 @@ class ExporterConfig:
 
     # Logging
     log_level: str = "INFO"
+
+    def __post_init__(self) -> None:
+        """Validate cross-field and range constraints.
+
+        Raises:
+            ValueError: If ``premium_backoff_max`` is not an integer >= 0.
+        """
+        backoff = self.premium_backoff_max
+        if isinstance(backoff, bool) or not isinstance(backoff, int) or backoff < 0:
+            raise ValueError(f"premium_backoff_max must be an integer >= 0, got {backoff!r}")
 
     @classmethod
     def from_file(cls, path: Path) -> ExporterConfig:
@@ -276,6 +295,9 @@ class ExporterConfig:
             "include_reservations": self.include_reservations,
             "include_blacklist": self.include_blacklist,
             "include_insights": self.include_insights,
+            "include_premium_insights": self.include_premium_insights,
+            "include_premium_channel_utilization": self.include_premium_channel_utilization,
+            "premium_backoff_max": self.premium_backoff_max,
             "include_speed_test": self.include_speed_test,
             "speed_test_interval": self.speed_test_interval,
             "include_extended": self.include_extended,

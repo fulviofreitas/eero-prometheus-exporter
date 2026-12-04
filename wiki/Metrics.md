@@ -2,7 +2,7 @@
 
 <!-- GENERATED FILE: do not edit by hand. Regenerate with `uv run python scripts/gen_metrics_doc.py`; tests/test_metrics_doc.py fails when this page and src/eero_exporter/metrics.py drift. -->
 
-The exporter declares **205 metrics** in 30 resource families. Every metric is read from the eero cloud API with GET requests only; the exporter never changes anything on your network. The one exception is the opt-in `--wan-burst` family, whose burst-reporter POST asks the cloud to refresh live per-device usage and changes no setting.
+The exporter declares **206 metrics** in 30 resource families. Every metric is read from the eero cloud API with GET requests only; the exporter never changes anything on your network. The one exception is the opt-in `--wan-burst` family, whose burst-reporter POST asks the cloud to refresh live per-device usage and changes no setting.
 
 Each table lists the metric name, its Prometheus type, labels, the collection tier that has to be enabled for it to be exposed, the evidence level for its source, and the API path it is read from. Metrics whose family is disabled do not appear on `/metrics` at all (no empty `# HELP` lines).
 
@@ -20,7 +20,7 @@ Families are grouped into tiers. A tier is enabled with one `serve` flag (or its
 
 | Tier | Enable with | Default | Metrics | Cost per cycle |
 |---|---|---|---:|---|
-| `core` | per-family `--include-*` flags | on | 152 | about 16 GETs: account + networks (2), network envelope, eeros, devices, profiles, data usage (one per period + one breakdown), insights (3), port forwards, reservations, blacklist |
+| `core` | per-family `--include-*` flags | on | 153 | about 16 GETs: account + networks (2), network envelope, eeros, devices, profiles, data usage (one per period + one breakdown), insights (3), port forwards, reservations, blacklist |
 | `extended` | `--include-extended` | on | 22 | +12 GETs, fixed cost: entitlements, WPA3 per band, fast transition, permissions, members, notification settings, unread flag, DNS content filter, subnets, profile insights (3) |
 | `rf` | `--include-rf` | on | 11 | +1 GET: a single unparameterised channel-utilisation call covering every eero and band |
 | `per_profile` | `--include-per-profile` | off | 2 | +1 GET per profile (DNS policy applications, needs eero Secure) |
@@ -34,7 +34,7 @@ Flags that gate reads inside other families rather than a family of their own: `
 
 ## Table of contents
 
-- [Exporter self-observability](#exporter-self-observability) (7)
+- [Exporter self-observability](#exporter-self-observability) (8)
 - [Account](#account) (3)
 - [Network identity, health and speed test](#network-identity-health-and-speed-test) (8)
 - [Network settings and feature flags](#network-settings-and-feature-flags) (32)
@@ -78,6 +78,7 @@ Family `exporter` -- tier `core`, always on.
 | `eero_exporter_api_requests_total` | counter | `endpoint`, `status` | `core` | `verified` | `derived: _record_api_result()` |
 | `eero_exporter_collection_interval_seconds` | gauge | - | `core` | `verified` | `derived: ExporterConfig.collection_interval` |
 | `eero_exporter_last_collection_timestamp_seconds` | gauge | - | `core` | `verified` | `derived: collect() wall-clock time` |
+| `eero_exporter_premium_backoff_seconds` | gauge | `network_id`, `product` | `core` | `verified` | `derived: seconds until the next retry of a product parked after premium_required` |
 | `eero_exporter_scrape_duration_seconds` | gauge | - | `core` | `verified` | `derived: collect() wall-clock duration` |
 | `eero_exporter_scrape_errors_total` | counter | `error_type` | `core` | `verified` | `derived: collect() exception classification` |
 | `eero_up` | gauge | - | `core` | `verified` | `derived: collect() outcome` |
@@ -134,7 +135,7 @@ Family `network_features` -- tier `core`, always on.
 | `eero_network_malware_block_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.premium_dns.dns_policies.block_malware` |
 | `eero_network_mlo_mode` | info | `network_id` | `core` | `verified` | `network.data.mlo_mode` |
 | `eero_network_power_saving_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.power_saving` |
-| `eero_network_premium_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.{premium_status,premium_details}` |
+| `eero_network_premium_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `entitlement-features.data.entitlements[].state (Active=1, empty=0); fallback network.data.{premium_status,premium_details} when the extended tier is off or the read fails` |
 | `eero_network_sqm_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.sqm` |
 | `eero_network_thread_enabled` | gauge | `network_id`, `name` | `core` | `verified` | `network.data.thread` |
 | `eero_network_timezone` | info | `network_id` | `core` | `verified` | `network.data.timezone.value` |

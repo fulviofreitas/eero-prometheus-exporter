@@ -76,6 +76,12 @@ _FAMILY_INCLUDE_FLAG: dict[str, str] = {
     "wan_burst": "wan_burst",
 }
 
+#: The subscription-gated products (verified to reject unsubscribed accounts
+#: with ``error.premium.user_not_subscribed``). Each has an
+#: ``include_premium_<product>`` config flag; also the closed ``product`` label
+#: set of the premium-backoff gauge.
+PREMIUM_PRODUCTS: tuple[str, ...] = ("insights", "channel_utilization")
+
 
 @dataclass(frozen=True)
 class MetricProvenance:
@@ -345,6 +351,17 @@ EXPORTER_API_REQUESTS_LAST_CYCLE = _gauge(
     evidence="verified",
 )
 
+EXPORTER_PREMIUM_BACKOFF_SECONDS = _gauge(
+    f"{PREFIX}_exporter_premium_backoff_seconds",
+    "Seconds until the next retry of a subscription-gated product that the eero API rejected "
+    "with premium_required; 0 when the product is not parked. Absent when "
+    "premium_backoff_max is 0.",
+    ("network_id", "product"),
+    family="exporter",
+    source=("derived: seconds until the next retry of a product parked after premium_required"),
+    evidence="verified",
+)
+
 # =============================================================================
 # ACCOUNT
 # =============================================================================
@@ -603,10 +620,17 @@ NETWORK_GUEST_ENABLED = _gauge(
 
 NETWORK_PREMIUM_ENABLED = _gauge(
     f"{PREFIX}_network_premium_enabled",
-    "Whether Eero Plus/Secure subscription is active (1=yes, 0=no)",
+    "Whether an Eero Plus/Secure subscription is active (1=yes, 0=no). Taken from the "
+    "network's entitlements (1 = an Active entitlement, 0 = none) when the extended tier "
+    "reads them; otherwise from the network envelope's premium status. Absent when the "
+    "entitlements list a state this exporter has not seen.",
     ("network_id", "name"),
     family="network_features",
-    source="network.data.{premium_status,premium_details}",
+    source=(
+        "entitlement-features.data.entitlements[].state (Active=1, empty=0); fallback "
+        "network.data.{premium_status,premium_details} when the extended tier is off or "
+        "the read fails"
+    ),
     evidence="verified",
 )
 

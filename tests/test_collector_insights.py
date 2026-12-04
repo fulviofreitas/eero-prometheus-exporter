@@ -120,10 +120,7 @@ async def test_empty_response_is_a_no_op() -> None:
     await collector._collect_insights_metrics(client, "net-1")
 
 
-@pytest.mark.asyncio
-async def test_one_insight_type_failing_does_not_block_others() -> None:
-    """A 403 (premium required) on 'adblock' doesn't stop 'blocked'/'inspected'."""
-    collector = _collector()
+def _adblock_rejecting_client() -> MagicMock:
     client = MagicMock()
 
     async def _get_insights(_network_id: str, **kwargs: object) -> dict:
@@ -132,6 +129,28 @@ async def test_one_insight_type_failing_does_not_block_others() -> None:
         return {"series": [{"sum": 3}]}
 
     client.get_insights = AsyncMock(side_effect=_get_insights)
+    return client
+
+
+@pytest.mark.asyncio
+async def test_premium_rejection_parks_the_remaining_insight_types() -> None:
+    """A premium_required on 'adblock' parks the product: 'blocked'/'inspected' are skipped."""
+    collector = _collector()
+    client = _adblock_rejecting_client()
+
+    await collector._collect_insights_metrics(client, "net-1")
+
+    assert client.get_insights.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_one_insight_type_failing_does_not_block_others_without_backoff() -> None:
+    """With backoff disabled a 403 on 'adblock' leaves 'blocked'/'inspected' running."""
+    collector = EeroCollector(
+        session_file="/tmp/session.json",  # nosec B108
+        config=ExporterConfig(include_insights=True, premium_backoff_max=0),
+    )
+    client = _adblock_rejecting_client()
 
     await collector._collect_insights_metrics(client, "net-1")
 

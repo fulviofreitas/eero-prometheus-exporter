@@ -8798,7 +8798,7 @@
       ]
     },
     {
-      "id": 100,
+      "id": 101,
       "type": "row",
       "title": "Exporter health",
       "collapsed": true,
@@ -9503,11 +9503,90 @@
             "x": 12,
             "y": 133
           }
+        },
+        {
+          "id": 100,
+          "type": "timeseries",
+          "title": "Premium reads parked (backoff)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "mappings": [],
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "gradientMode": "opacity",
+                "barAlignment": 0,
+                "showPoints": "never",
+                "pointSize": 4,
+                "spanNulls": 600000,
+                "axisPlacement": "auto",
+                "axisBorderShow": false,
+                "axisCenteredZero": false,
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                },
+                "axisSoftMin": 0
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "max by (product) (eero_exporter_premium_backoff_seconds{network_id=~\"$network_id\"})",
+              "refId": "A",
+              "legendFormat": "{{product}}"
+            }
+          ],
+          "description": "Seconds until a premium product rejected with premium_required is retried; 0 when not parked. Absent while premium_backoff_max is 0.",
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 141
+          }
         }
       ]
     },
     {
-      "id": 105,
+      "id": 106,
       "type": "row",
       "title": "Per-profile (--include-per-profile)",
       "collapsed": true,
@@ -9519,7 +9598,7 @@
       },
       "panels": [
         {
-          "id": 101,
+          "id": 102,
           "type": "bargauge",
           "title": "DNS-policy applications per profile",
           "datasource": {
@@ -9592,7 +9671,7 @@
           }
         },
         {
-          "id": 102,
+          "id": 103,
           "type": "timeseries",
           "title": "DNS-policy applications over time",
           "datasource": {
@@ -9670,7 +9749,7 @@
           }
         },
         {
-          "id": 103,
+          "id": 104,
           "type": "bargauge",
           "title": "Content filters on per profile",
           "datasource": {
@@ -9744,7 +9823,7 @@
           }
         },
         {
-          "id": 104,
+          "id": 105,
           "type": "bargauge",
           "title": "Profiles per content filter",
           "datasource": {
@@ -9819,7 +9898,7 @@
       ]
     },
     {
-      "id": 108,
+      "id": 109,
       "type": "row",
       "title": "Per-device (--include-per-device)",
       "collapsed": true,
@@ -9831,7 +9910,7 @@
       },
       "panels": [
         {
-          "id": 106,
+          "id": 107,
           "type": "bargauge",
           "title": "Top 10 device insights",
           "datasource": {
@@ -9904,7 +9983,7 @@
           }
         },
         {
-          "id": 107,
+          "id": 108,
           "type": "timeseries",
           "title": "Device insights by type",
           "datasource": {
@@ -9984,7 +10063,7 @@
       ]
     },
     {
-      "id": 111,
+      "id": 112,
       "type": "row",
       "title": "Per-eero (--include-per-eero)",
       "collapsed": true,
@@ -9996,7 +10075,7 @@
       },
       "panels": [
         {
-          "id": 109,
+          "id": 110,
           "type": "timeseries",
           "title": "Wireless connections per eero",
           "datasource": {
@@ -10116,7 +10195,7 @@
           }
         },
         {
-          "id": 110,
+          "id": 111,
           "type": "state-timeline",
           "title": "OUI check",
           "datasource": {
@@ -10203,7 +10282,7 @@
       ]
     },
     {
-      "id": 116,
+      "id": 117,
       "type": "row",
       "title": "Unverified shapes (--include-unverified)",
       "collapsed": true,
@@ -10215,7 +10294,7 @@
       },
       "panels": [
         {
-          "id": 112,
+          "id": 113,
           "type": "timeseries",
           "title": "Routing table sizes",
           "datasource": {
@@ -10308,7 +10387,7 @@
           }
         },
         {
-          "id": 113,
+          "id": 114,
           "type": "timeseries",
           "title": "Backup, cellular & schedules",
           "datasource": {
@@ -10406,7 +10485,7 @@
           }
         },
         {
-          "id": 114,
+          "id": 115,
           "type": "state-timeline",
           "title": "Unverified flags",
           "datasource": {
@@ -10525,7 +10604,7 @@
           }
         },
         {
-          "id": 115,
+          "id": 116,
           "type": "state-timeline",
           "title": "Backup access points",
           "datasource": {
@@ -10612,7 +10691,7 @@
       ]
     },
     {
-      "id": 121,
+      "id": 122,
       "type": "row",
       "title": "WAN throughput (--wan-burst)",
       "collapsed": true,
@@ -10624,7 +10703,7 @@
       },
       "panels": [
         {
-          "id": 117,
+          "id": 118,
           "type": "timeseries",
           "title": "WAN throughput (burst sample)",
           "datasource": {
@@ -10708,7 +10787,7 @@
           }
         },
         {
-          "id": 118,
+          "id": 119,
           "type": "stat",
           "title": "Sample age",
           "datasource": {
@@ -10775,7 +10854,7 @@
           }
         },
         {
-          "id": 119,
+          "id": 120,
           "type": "stat",
           "title": "Burst sampling",
           "datasource": {
@@ -10837,7 +10916,7 @@
           }
         },
         {
-          "id": 120,
+          "id": 121,
           "type": "stat",
           "title": "Settle wait (last cycle)",
           "datasource": {

@@ -323,3 +323,165 @@ def test_include_admin_networks_cli_flag_is_declared() -> None:
     option = options["--include-admin-networks"]
     assert option.env_var == "EERO_EXPORTER_INCLUDE_ADMIN_NETWORKS"
     assert option.yaml_key == "include_admin_networks"
+
+
+# ---------------------------------------------------------------------------
+# Premium gating options
+# ---------------------------------------------------------------------------
+
+_PREMIUM_FLAGS = {
+    "--include-premium-insights": "EERO_EXPORTER_INCLUDE_PREMIUM_INSIGHTS",
+    "--include-premium-channel-utilization": "EERO_EXPORTER_INCLUDE_PREMIUM_CHANNEL_UTILIZATION",
+    "--premium-backoff-max": "EERO_EXPORTER_PREMIUM_BACKOFF_MAX",
+}
+
+
+def test_premium_gating_defaults() -> None:
+    config = ExporterConfig()
+    assert config.include_premium is True
+    assert config.include_premium_insights is True
+    assert config.include_premium_channel_utilization is True
+    assert config.premium_backoff_max == 86400
+
+
+@pytest.mark.parametrize(("flag", "expected"), sorted(_PREMIUM_FLAGS.items()))
+def test_premium_gating_env_var_names(flag: str, expected: str) -> None:
+    assert envvar_name(flag) == expected
+
+
+def test_premium_gating_options_are_declared_with_derived_envvars() -> None:
+    described = {row.flag: row for row in describe_options() if row.command == "serve"}
+    for flag, env_var in _PREMIUM_FLAGS.items():
+        assert described[flag].env_var == env_var
+        assert described[flag].yaml_key == flag.removeprefix("--").replace("-", "_")
+        assert described[flag].help
+    # No alias such as EERO_EXPORTER_NO_PREMIUM: one env var per option.
+    assert not any(row.env_var.endswith("NO_PREMIUM") for row in described.values())
+
+
+def test_premium_gating_to_dict_and_yaml_round_trip(tmp_path: Path) -> None:
+    config = ExporterConfig(
+        include_premium_insights=False,
+        include_premium_channel_utilization=False,
+        premium_backoff_max=0,
+    )
+    as_dict = config.to_dict()
+    assert as_dict["include_premium_insights"] is False
+    assert as_dict["include_premium_channel_utilization"] is False
+    assert as_dict["premium_backoff_max"] == 0
+
+    path = tmp_path / "config.yml"
+    config.save(path)
+    loaded = ExporterConfig.from_file(path)
+    assert loaded.include_premium_insights is False
+    assert loaded.include_premium_channel_utilization is False
+    assert loaded.premium_backoff_max == 0
+
+
+def test_premium_gating_yaml_keys_load(tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({"include_premium_insights": False, "premium_backoff_max": 600}))
+    loaded = ExporterConfig.from_file(path)
+    assert loaded.include_premium_insights is False
+    assert loaded.include_premium_channel_utilization is True
+    assert loaded.premium_backoff_max == 600
+
+
+def test_premium_gating_precedence_yaml_then_override() -> None:
+    base = ExporterConfig(include_premium_insights=False, premium_backoff_max=600)
+    assert base.merge_overrides(include_premium_insights=None).include_premium_insights is False
+    assert base.merge_overrides(include_premium_insights=True).include_premium_insights is True
+    assert base.merge_overrides(premium_backoff_max=0).premium_backoff_max == 0
+
+
+@pytest.mark.parametrize("bad", [-1, -86400, 1.5, "10", True])
+def test_negative_or_non_int_backoff_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="premium_backoff_max"):
+        ExporterConfig(premium_backoff_max=bad)  # type: ignore[arg-type]
+
+
+def test_negative_backoff_in_yaml_falls_back_to_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({"premium_backoff_max": -5}))
+    assert ExporterConfig.from_file(path).premium_backoff_max == 86400
+
+
+def _serve_config(
+    tmp_path: Path,
+    args: list[str] | None = None,
+    env: dict[str, str] | None = None,
+    yaml_data: dict[str, object] | None = None,
+) -> ExporterConfig:
+    """Run the real `serve` command with `run_server` stubbed; return its config."""
+    from unittest.mock import patch
+
+    from typer.testing import CliRunner
+
+    session = tmp_path / "session.json"
+    session.write_text("{}")
+    argv = ["serve", "--session-file", str(session)]
+    if yaml_data is not None:
+        config_path = tmp_path / "config.yml"
+        config_path.write_text(yaml.dump(yaml_data))
+        argv += ["--config-file", str(config_path)]
+    captured: list[ExporterConfig] = []
+    with patch("eero_exporter.cli.run_server", side_effect=captured.append):
+        result = CliRunner().invoke(app, argv + (args or []), env=env)
+    assert result.exit_code == 0, result.output
+    return captured[0]
+
+
+def test_serve_reads_include_premium_false_from_the_env_var(tmp_path: Path) -> None:
+    config = _serve_config(tmp_path, env={"EERO_EXPORTER_INCLUDE_PREMIUM": "false"})
+    assert config.include_premium is False
+    assert config.include_premium_insights is True
+
+
+def test_serve_reads_product_flags_and_backoff_from_env(tmp_path: Path) -> None:
+    config = _serve_config(
+        tmp_path,
+        env={
+            "EERO_EXPORTER_INCLUDE_PREMIUM_INSIGHTS": "false",
+            "EERO_EXPORTER_INCLUDE_PREMIUM_CHANNEL_UTILIZATION": "0",
+            "EERO_EXPORTER_PREMIUM_BACKOFF_MAX": "0",
+        },
+    )
+    assert config.include_premium_insights is False
+    assert config.include_premium_channel_utilization is False
+    assert config.premium_backoff_max == 0
+
+
+def test_serve_cli_flags_beat_env_and_yaml(tmp_path: Path) -> None:
+    config = _serve_config(
+        tmp_path,
+        args=["--include-premium-insights", "--premium-backoff-max", "30", "--no-premium"],
+        env={
+            "EERO_EXPORTER_INCLUDE_PREMIUM_INSIGHTS": "false",
+            "EERO_EXPORTER_PREMIUM_BACKOFF_MAX": "99",
+        },
+        yaml_data={"include_premium_insights": False, "premium_backoff_max": 5},
+    )
+    assert config.include_premium_insights is True
+    assert config.premium_backoff_max == 30
+    assert config.include_premium is False
+
+
+def test_serve_env_beats_yaml(tmp_path: Path) -> None:
+    config = _serve_config(
+        tmp_path,
+        env={"EERO_EXPORTER_PREMIUM_BACKOFF_MAX": "99"},
+        yaml_data={"premium_backoff_max": 5, "include_premium_channel_utilization": False},
+    )
+    assert config.premium_backoff_max == 99
+    assert config.include_premium_channel_utilization is False  # YAML survives
+
+
+def test_serve_rejects_negative_backoff(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    session = tmp_path / "session.json"
+    session.write_text("{}")
+    result = CliRunner().invoke(
+        app, ["serve", "--session-file", str(session), "--premium-backoff-max", "-1"]
+    )
+    assert result.exit_code != 0
