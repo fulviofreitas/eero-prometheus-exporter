@@ -122,6 +122,44 @@ metric list per tier is in [Metrics](Metrics).
 | `--expose-public-ip` | Adds the `public_ip` label back onto `eero_network_info`. Off by default because the metrics endpoint is unauthenticated. |
 | `--include-thread` | Accepted for compatibility; gates nothing in 4.0.0 (the Thread read is part of the `unverified` tier). |
 
+### Premium features (eero Plus / Secure)
+
+Some reads need an active eero premium subscription. Without one the API rejects them with
+HTTP 403 (`error.premium.user_not_subscribed`), and eero-api logs `ERROR API error 403 on GET
+request` for each. The exporter avoids those calls in three ways:
+
+- **Entitlement gate (automatic).** With the `extended` tier on, the exporter reads the
+  network's entitlements first. An empty entitlement list means no subscription, so the
+  subscription-only reads are skipped for that network. Any other answer (including a failed
+  read) lets them run.
+- **Backoff (automatic).** A product rejected with `premium_required` is not called again on
+  that network for 1 h. Each further rejection doubles the wait, up to `--premium-backoff-max`
+  (default 86400 s; `0` turns backoff off). A success clears it.
+  `eero_exporter_premium_backoff_seconds{product}` shows the time left.
+- **Flags (explicit).** Each switch is also an environment variable and a YAML key:
+
+| Flag | Environment variable | Skips |
+|---|---|---|
+| `--no-premium` | `EERO_EXPORTER_INCLUDE_PREMIUM=false` | every read below, plus the DNS content filter and the trailing-hour usage read |
+| `--no-premium-insights` | `EERO_EXPORTER_INCLUDE_PREMIUM_INSIGHTS=false` | network, profile and device insights |
+| `--no-premium-channel-utilization` | `EERO_EXPORTER_INCLUDE_PREMIUM_CHANNEL_UTILIZATION=false` | RF channel utilisation (the free per-eero radio stats stay) |
+
+`--no-premium` overrides the per-product flags. The tier and family flags
+(`--include-insights`, `--include-extended`, `--include-rf`, `--include-per-device`) keep
+their meaning; the premium switches only ever turn reads off. A skipped read is not counted
+as a request, and its series are removed rather than left frozen. `eero_network_premium_enabled`
+is still exported under `--no-premium`; when entitlements are available it reports the
+active subscription (1 Active, 0 none), otherwise the network envelope's premium status.
+
+For a standalone container:
+
+```bash
+docker run -d --name eero-exporter -p 10052:10052 \
+  -v eero-config:/home/eero/.config/eero-exporter \
+  -e EERO_EXPORTER_INCLUDE_PREMIUM=false \
+  ghcr.io/fulviofreitas/eero-prometheus-exporter:latest
+```
+
 ### Web login page (`--auth-ui`)
 
 `serve --auth-ui --auth-ui-token <secret>` enables a small `/auth` page on the exporter's
@@ -161,7 +199,10 @@ Defaults shown for `serve` are the effective built-in defaults (the flag itself 
 | `--include-devices` | `EERO_EXPORTER_INCLUDE_DEVICES` | `include_devices` | `true` | Include device metrics |
 | `--include-profiles` | `EERO_EXPORTER_INCLUDE_PROFILES` | `include_profiles` | `true` | Include profile metrics |
 | `--include-data-usage` | `EERO_EXPORTER_INCLUDE_DATA_USAGE` | `include_data_usage` | `true` | Include data usage metrics (adds ~9 API calls per network per scrape) |
-| `--include-premium` | `EERO_EXPORTER_INCLUDE_PREMIUM` | `include_premium` | `true` | Include premium-feature metrics |
+| `--include-premium` | `EERO_EXPORTER_INCLUDE_PREMIUM` | `include_premium` | `true` | Master switch for every subscription-gated read (insights, channel utilization, advanced content filter, current usage); --no-premium overrides the per-product flags |
+| `--include-premium-insights` | `EERO_EXPORTER_INCLUDE_PREMIUM_INSIGHTS` | `include_premium_insights` | `true` | Read the subscription-gated insights (network, profile, device); --no-premium overrides this |
+| `--include-premium-channel-utilization` | `EERO_EXPORTER_INCLUDE_PREMIUM_CHANNEL_UTILIZATION` | `include_premium_channel_utilization` | `true` | Read the subscription-gated channel utilization; --no-premium overrides this (the free radio channel stats are unaffected) |
+| `--premium-backoff-max` | `EERO_EXPORTER_PREMIUM_BACKOFF_MAX` | `premium_backoff_max` | `86400` | Cap in seconds on the retry backoff after a subscription rejection; 0 disables it |
 | `--include-ethernet` | `EERO_EXPORTER_INCLUDE_ETHERNET` | `include_ethernet` | `true` | Include ethernet port metrics |
 | `--include-thread` | `EERO_EXPORTER_INCLUDE_THREAD` | `include_thread` | `true` | Include Thread network metrics |
 | `--include-port-forwards` | `EERO_EXPORTER_INCLUDE_PORT_FORWARDS` | `include_port_forwards` | `true` | Include port-forward metrics |

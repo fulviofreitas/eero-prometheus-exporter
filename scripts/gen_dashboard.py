@@ -1986,6 +1986,26 @@ def exporter(g: Grid) -> None:
             HALF,
         ),
     )
+    g.line(
+        (
+            timeseries(
+                "Premium reads parked (backoff)",
+                [
+                    (
+                        f"max by (product) (eero_exporter_premium_backoff_seconds{{{N}}})",
+                        "{{product}}",
+                    )
+                ],
+                "s",
+                step=True,
+                description=(
+                    "Seconds until a premium product rejected with premium_required is retried; "
+                    "0 when not parked. Absent while premium_backoff_max is 0."
+                ),
+            ),
+            FULL,
+        ),
+    )
 
 
 # --- Optional tiers (collapsed) --------------------------------------------
