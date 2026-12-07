@@ -72,7 +72,8 @@ _FAMILY_INCLUDE_FLAG: dict[str, str] = {
     "blacklist": "include_blacklist",
     "insights": "include_insights",
     # Not an `include_*` read family: `wan_burst` enables the exporter's one
-    # opt-in non-authentication POST (see config.py / wiki/Security.md).
+    # opt-in non-authentication POST (see config.py and
+    # https://eero-exporter-docs.pages.dev/configure/security/).
     "wan_burst": "wan_burst",
 }
 
@@ -290,7 +291,7 @@ EXPORTER_SCRAPE_DURATION = _gauge(
 
 EXPORTER_LAST_COLLECTION_TIMESTAMP = _gauge(
     f"{PREFIX}_exporter_last_collection_timestamp_seconds",
-    "Unix timestamp of the last successful metrics collection. "
+    "Unix timestamp of the end of the last collection cycle, whether or not it succeeded. "
     "Metrics are cached between collections per Prometheus guidelines for expensive APIs.",
     family="exporter",
     source="derived: collect() wall-clock time",
@@ -388,7 +389,7 @@ ACCOUNT_PREMIUM_NEXT_RENEWAL = _gauge(
     f"{PREFIX}_account_premium_next_renewal_timestamp_seconds",
     "Next premium subscription billing/renewal event (Unix epoch). "
     "Renamed from `_expiration_` in 4.0.0 -- this field is a renewal date, "
-    "not an expiry date (v8 probe shape summary §6 Q3, §10 §5.3).",
+    "not an expiry date.",
     ("network_id",),
     family="account",
     source="network.data.premium_details.next_billing_event_date",
@@ -1254,8 +1255,8 @@ ETHERNET_PORT_IS_LTE = _gauge(
 
 ETHERNET_PORT_NEIGHBOR_INFO = _info(
     f"{PREFIX}_ethernet_port_neighbor",
-    "Neighbour device seen on this Ethernet port, if any (never location/URL -- "
-    "only the bounded `type` enum and the numeric `port` on the neighbour side).",
+    "Neighbor device seen on this Ethernet port, if any. Labels carry only the bounded "
+    "`type` enum and the numeric `port` on the neighbor side, never a location or URL.",
     ("network_id", "eero_id", "port_number"),
     family="ethernet",
     source="eeros.data[].ethernet_status.statuses[].neighbor.{type,metadata.port}",
@@ -2430,8 +2431,9 @@ def reset_all_metrics() -> None:
 def describe_metrics() -> list[MetricProvenance]:
     """Return provenance for every declared metric, for docs generation.
 
-    A docs agent can use this to regenerate ``wiki/Metrics.md`` without
-    re-deriving family/tier/source information by hand.
+    A docs agent can use this to regenerate
+    ``docs/src/content/docs/reference/metrics.md`` without re-deriving
+    family/tier/source information by hand.
 
     Returns:
         One :class:`MetricProvenance` per declared metric, sorted by name.

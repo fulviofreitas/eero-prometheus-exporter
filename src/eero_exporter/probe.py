@@ -14,7 +14,8 @@ Safety design (all four layers are independent):
    low-level dispatcher ``_request`` is patched too, so nothing can bypass the
    verb helpers.
 2. **Allowlist.** Only the methods named in :data:`PROBE_STEPS` are ever
-   called; each is a documented read in the SDK's ``wiki/API-Reference.md``.
+   called; each is a documented read in the eero-api reference
+   (https://eero-api-docs.pages.dev/reference/overview/).
    :func:`iter_probe_methods` exposes the list so the test suite can assert
    that every entry exists on ``EeroClient`` and that none matches a write
    name pattern.
@@ -807,7 +808,7 @@ def _as_items(payload: Any, *keys: str) -> list[Any]:
 
     The API returns ``{"data": {"data": [...]}}``, ``{"data": [...]}``,
     ``{"data": {"<key>": [...]}}`` or a bare list depending on the endpoint
-    (see the SDK wiki, ``Raw-Response-Format.md``).
+    (see https://eero-api-docs.pages.dev/reference/raw-responses/).
     """
     data = payload.get("data", payload) if isinstance(payload, Mapping) else payload
     for _ in range(3):
@@ -891,7 +892,8 @@ _NET = ("network_id",)
 # Reviewed: opengrep's return-not-in-function misreads lambda bodies as a bare
 # `return` (a real one would be a SyntaxError), so each lambda carries a nosemgrep.
 #: The complete read allowlist, in execution order. Every ``method`` below is
-#: documented as a read in the SDK's ``wiki/API-Reference.md``; no write-named
+#: documented as a read in the eero-api reference
+#: (https://eero-api-docs.pages.dev/reference/overview/); no write-named
 #: method appears anywhere in this module.
 PROBE_STEPS: tuple[ProbeStep, ...] = (
     # nosemgrep: python.lang.maintainability.return.return-not-in-function

@@ -1,0 +1,264 @@
+/*
+ * eero-exporter docs — tables and API tags.
+ *
+ * Tag contract (emitted as raw HTML by scripts/gen_metrics_doc.py):
+ *   <span class="api-tag api-tag--VARIANT">label</span>
+ * The label text always carries the meaning; colour is reinforcement only.
+ */
+
+/* ---------------------------------------------------------------- tables */
+.sl-markdown-content table:not(:where(.not-content *)) {
+	/* Starlight already makes tables display:block + overflow:auto, so wide
+	   tables scroll inside their own box instead of the page. */
+	width: max-content;
+	max-width: 100%;
+	border: 1px solid var(--ea-border);
+	border-radius: 0.65rem;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 0.875rem;
+	line-height: 1.55;
+	-webkit-overflow-scrolling: touch;
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+	padding: 0.6rem 0.9rem;
+	border-bottom: 1px solid var(--ea-border);
+	vertical-align: top;
+	text-align: start;
+}
+
+.sl-markdown-content :is(th:first-child, td:first-child):not(:where(.not-content *)) {
+	padding-inline-start: 0.9rem;
+}
+
+.sl-markdown-content :is(th:last-child, td:last-child):not(:where(.not-content *)) {
+	padding-inline-end: 0.9rem;
+}
+
+.sl-markdown-content tbody tr:last-child > td:not(:where(.not-content *)) {
+	border-bottom: 0;
+}
+
+.sl-markdown-content th:not(:where(.not-content *)) {
+	background-color: var(--ea-surface);
+	font-family: var(--__sl-font-mono);
+	font-size: 0.6875rem;
+	font-weight: 650;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+	white-space: nowrap;
+}
+
+.sl-markdown-content tbody tr:not(:where(.not-content *)):hover > td {
+	background-color: color-mix(in srgb, var(--sl-color-gray-5) 22%, transparent);
+}
+
+/* Identifiers: never split a method or parameter name mid-word. The first
+   column (method / parameter / field name) stays on one line. */
+.sl-markdown-content :is(td, th) code:not(:where(.not-content *)) {
+	font-size: 0.8125rem;
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
+.sl-markdown-content td:first-child code:not(:where(.not-content *)) {
+	white-space: nowrap;
+}
+
+/* Short-value columns (types, defaults) keep code on one line; the last
+   column (description) gets the remaining width and wraps normally. */
+.sl-markdown-content td:not(:last-child) code:not(:where(.not-content *)) {
+	white-space: nowrap;
+}
+
+/* Prose cells need a readable minimum so auto layout never squeezes a
+   description into a one-word-per-line column. Cells holding only an
+   identifier are sized by their nowrap code instead. */
+.sl-markdown-content td:not(:where(.not-content *)) {
+	min-width: 7.5rem;
+}
+
+.sl-markdown-content td:last-child:not(:first-child):not(:where(.not-content *)) {
+	min-width: 12rem;
+}
+
+/* Code in a header cell reads as part of the label, not as a chip. */
+.sl-markdown-content th code:not(:where(.not-content *)) {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font-size: inherit;
+	text-transform: none;
+	letter-spacing: 0.02em;
+}
+
+/* Tags inside table cells wrap as a group, one gap between pills. */
+.sl-markdown-content td .api-tag + .api-tag {
+	margin-inline-start: 0.25rem;
+}
+
+/* ---------------------------------------------------------------- tags */
+.api-tag {
+	--tag-fg: var(--sl-color-gray-2);
+	--tag-bg: transparent;
+	--tag-bd: var(--ea-border-strong);
+
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	vertical-align: 0.08em;
+	padding: 0.1em 0.55em;
+	margin-block: 0;
+	border: 1px solid var(--tag-bd);
+	border-radius: 999px;
+	background-color: var(--tag-bg);
+	color: var(--tag-fg);
+	font-family: var(--__sl-font-mono);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	line-height: 1.4;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	text-decoration: none;
+}
+
+/* A line of tags right under a method heading. */
+.sl-markdown-content p:has(> .api-tag:first-child) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+	margin-top: 0.4rem;
+}
+
+.sl-markdown-content p:has(> .api-tag:first-child) > .api-tag {
+	margin: 0;
+}
+
+/* Evidence "inferred": dashed border, so the weakest evidence level also
+   reads differently without colour. */
+.api-tag--inferred {
+	border-style: dashed;
+}
+
+/* Burst: a leading dot marks the one opt-in write. */
+.api-tag--burst::before {
+	content: '';
+	flex: none;
+	width: 0.45em;
+	height: 0.45em;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.api-tag--deprecated {
+	text-decoration: line-through;
+	text-decoration-thickness: 1px;
+}
+
+/* Dark theme colours (default). */
+.api-tag--gauge {
+	--tag-fg: #a9c8ff;
+	--tag-bg: rgba(96, 150, 250, 0.11);
+	--tag-bd: rgba(96, 150, 250, 0.4);
+}
+.api-tag--counter {
+	--tag-fg: #c9b8ff;
+	--tag-bg: rgba(167, 139, 250, 0.12);
+	--tag-bd: rgba(167, 139, 250, 0.4);
+}
+.api-tag--info {
+	--tag-fg: #c3cbd6;
+	--tag-bg: transparent;
+	--tag-bd: #4a5466;
+}
+.api-tag--verified {
+	--tag-fg: #8ef2c4;
+	--tag-bg: rgba(46, 229, 157, 0.1);
+	--tag-bd: rgba(46, 229, 157, 0.36);
+}
+.api-tag--documented {
+	--tag-fg: #7ddff5;
+	--tag-bg: rgba(34, 200, 238, 0.1);
+	--tag-bd: rgba(34, 200, 238, 0.38);
+}
+.api-tag--inferred {
+	--tag-fg: #fbd38a;
+	--tag-bg: rgba(245, 184, 61, 0.12);
+	--tag-bd: rgba(245, 184, 61, 0.5);
+}
+.api-tag--burst {
+	--tag-fg: #fdbb8c;
+	--tag-bg: rgba(251, 146, 60, 0.11);
+	--tag-bd: rgba(251, 146, 60, 0.42);
+}
+.api-tag--deprecated {
+	--tag-fg: #a7b0bd;
+	--tag-bg: rgba(142, 153, 170, 0.12);
+	--tag-bd: rgba(142, 153, 170, 0.35);
+}
+
+/* Light theme colours. */
+:root[data-theme='light'] .api-tag--gauge {
+	--tag-fg: #1e40af;
+	--tag-bg: #e6eeff;
+	--tag-bd: #a9c0f5;
+}
+:root[data-theme='light'] .api-tag--counter {
+	--tag-fg: #5b21b6;
+	--tag-bg: #f0ebff;
+	--tag-bd: #c4b2f7;
+}
+:root[data-theme='light'] .api-tag--info {
+	--tag-fg: #334155;
+	--tag-bg: transparent;
+	--tag-bd: #b8c1cd;
+}
+:root[data-theme='light'] .api-tag--verified {
+	--tag-fg: #065f46;
+	--tag-bg: #dcf8ec;
+	--tag-bd: #86dcb8;
+}
+:root[data-theme='light'] .api-tag--documented {
+	--tag-fg: #0b5569;
+	--tag-bg: #e3f7fc;
+	--tag-bd: #9adcee;
+}
+:root[data-theme='light'] .api-tag--inferred {
+	--tag-fg: #7a3d05;
+	--tag-bg: #fff2cf;
+	--tag-bd: #f0c25c;
+}
+:root[data-theme='light'] .api-tag--burst {
+	--tag-fg: #8a3110;
+	--tag-bg: #ffeadb;
+	--tag-bd: #f5b48a;
+}
+:root[data-theme='light'] .api-tag--deprecated {
+	--tag-fg: #4b5563;
+	--tag-bg: #f1f3f6;
+	--tag-bd: #cfd5dd;
+}
+
+@media (forced-colors: active) {
+	.api-tag {
+		border-color: CanvasText;
+	}
+}
+
+@media (max-width: 50rem) {
+	.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+		padding: 0.55rem 0.7rem;
+	}
+
+	.sl-markdown-content td:last-child:not(:first-child):not(:where(.not-content *)) {
+		min-width: 10.5rem;
+	}
+}
+
+/* Long identifiers and paths in list items wrap instead of running past the column. */
+.sl-markdown-content li code:not(:where(.not-content *)) {
+	overflow-wrap: anywhere;
+}

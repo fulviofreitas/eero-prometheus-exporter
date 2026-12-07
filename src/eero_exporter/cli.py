@@ -512,7 +512,10 @@ def serve(
         "--include-data-usage/--no-data-usage",
         envvar=envvar_name("--include-data-usage"),
         show_envvar=True,
-        help="Include data usage metrics (adds ~9 API calls per network per scrape)",
+        help=(
+            "Include data usage metrics (one API call per usage period, plus one breakdown "
+            "call per collection cycle)"
+        ),
     ),
     include_premium: bool | None = typer.Option(
         None,
@@ -599,14 +602,14 @@ def serve(
         "--include-extended/--no-extended",
         envvar=envvar_name("--include-extended"),
         show_envvar=True,
-        help="Include the extended tier (entitlements, wpa3, permissions, ...) (§4.2)",
+        help="Include the extended tier (entitlements, wpa3, permissions, ...)",
     ),
     include_rf: bool | None = typer.Option(
         None,
         "--include-rf/--no-rf",
         envvar=envvar_name("--include-rf"),
         show_envvar=True,
-        help="Include the RF tier (channel utilisation per band) (§4.2)",
+        help="Include the RF tier (channel utilization per band)",
     ),
     include_per_profile: bool | None = typer.Option(
         None,
@@ -683,7 +686,7 @@ def serve(
         "--expose-public-ip/--no-expose-public-ip",
         envvar=envvar_name("--expose-public-ip"),
         show_envvar=True,
-        help="Add public_ip back onto eero_network_info (off by default, D13)",
+        help="Add public_ip back onto eero_network_info (off by default)",
     ),
     wan_burst: bool | None = typer.Option(
         None,
@@ -929,7 +932,8 @@ def describe_options() -> Iterator[OptionDescription]:
 
     Walks the real Typer command tree (the same one Click executes), so
     this can never drift from what ``--help`` actually shows. A docs agent
-    can use this to regenerate ``wiki/Configuration.md``.
+    can use this to regenerate the option tables in
+    ``docs/src/content/docs/configure/configuration.md``.
 
     Yields:
         One :class:`OptionDescription` per ``click.Option`` (arguments, and

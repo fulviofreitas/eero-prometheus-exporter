@@ -43,7 +43,7 @@ eero-exporter = "eero_exporter.cli:app"
 
 [project.urls]
 Homepage = "https://github.com/fulviofreitas/eero-prometheus-exporter"
-Documentation = "https://github.com/fulviofreitas/eero-prometheus-exporter#readme"
+Documentation = "https://eero-exporter-docs.pages.dev/"
 Repository = "https://github.com/fulviofreitas/eero-prometheus-exporter"
 
 [build-system]
@@ -56,6 +56,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "B", "UP"]
@@ -73,17 +74,20 @@ ignore = [
 profile = "black"
 line_length = 100
 skip_gitignore = true
+extend_skip = ["docs"]
 known_first_party = ["eero_exporter"]
 
 [tool.black]
 line-length = 100
 target-version = ["py312"]
+extend-exclude = '^/docs/'
 
 [tool.mypy]
 python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
+exclude = ["^docs/"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

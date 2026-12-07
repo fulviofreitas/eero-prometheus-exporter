@@ -44,3 +44,6 @@ engines:
 # once per release, which markdownlint's MD024 otherwise flags on every run.
 exclude_paths:
   - "CHANGELOG.md"
+  # Starlight docs site (Astro/npm project, not shipped exporter code);
+  # also covers docs/package-lock.json.
+  - "docs/**"

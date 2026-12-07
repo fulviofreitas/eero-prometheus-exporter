@@ -184,7 +184,8 @@ class ExporterConfig:
     # "burst reporter" request per network (never more than once per 60 s per
     # network), waits ~12 s and re-reads the device list to sum live
     # per-device usage. Deliberately not an `include_*` family flag: those
-    # gate reads, this one enables a write. See wiki/Security.md.
+    # gate reads, this one enables a write. See
+    # https://eero-exporter-docs.pages.dev/configure/security/.
     wan_burst: bool = False
 
     # Scrape eero Multi-Admin networks (networks the account administers but

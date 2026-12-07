@@ -1,0 +1,125 @@
+---
+/*
+ * Even feature grid for the home page. Each feature has a short monospace
+ * "key" that names the concrete mechanism, so the card does not depend on
+ * an icon to carry meaning.
+ */
+interface Feature {
+	key: string;
+	title: string;
+	body: string; // trusted, authored HTML
+}
+
+const features: Feature[] = [
+	{
+		key: '206 metrics · 30 families',
+		title: 'Tiered collection',
+		body: 'Families are grouped into tiers. <code>core</code>, <code>extended</code>, and <code>rf</code> are on by default; you turn on <code>per_device</code> and the other tiers when you need them. See <a href="/reference/metrics/#collection-tiers">Collection tiers</a>.',
+	},
+	{
+		key: 'GET only',
+		title: 'Read-only by default',
+		body: 'Every data request is a GET. The one write, the burst-reporter request, runs only if you set <code>--wan-burst</code>. See <a href="/configure/security/">Security</a>.',
+	},
+	{
+		key: 'status="premium_required"',
+		title: 'Closed status values',
+		body: 'Each API request is counted with a fixed <code>status</code> label. Expected states such as <code>premium_required</code> and <code>not_found</code> are values, not failures.',
+	},
+	{
+		key: 'EERO_EXPORTER_*',
+		title: 'One setting, three forms',
+		body: 'Every option is a CLI flag and an environment variable. Most <code>serve</code> options also have a YAML key. See <a href="/configure/configuration/">Configuration</a>.',
+	},
+	{
+		key: '/auth',
+		title: 'Browser sign-in, opt-in',
+		body: 'Enable the <code>/auth</code> page to sign in from a browser. It requires an access token, checks a CSRF token, and rate-limits attempts. See <a href="/configure/security/#browser-sign-in-page-auth">Security</a>.',
+	},
+	{
+		key: '/llms.txt',
+		title: 'AI-agent ready',
+		body: 'Agents can read the whole site as plain text from <a href="/llms.txt"><code>/llms.txt</code></a> and <a href="/llms-full.txt"><code>/llms-full.txt</code></a>. See <a href="/project/ai-agents/">Use with AI agents</a>.',
+	},
+];
+---
+
+<ul class="ea-features not-content">
+	{features.map(({ key, title, body }) => (
+		<li class="ea-feature">
+			<span class="ea-feature__key" aria-hidden="true">{key}</span>
+			<h3 class="ea-feature__title">{title}</h3>
+			<p class="ea-feature__body" set:html={body} />
+		</li>
+	))}
+</ul>
+
+<style>
+	.ea-features {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+		gap: 1rem;
+		margin: 1.25rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.ea-feature {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		margin: 0;
+		padding: 1.25rem 1.25rem 1.35rem;
+		border: 1px solid var(--ea-border-strong);
+		border-radius: 0.8rem;
+		background:
+			linear-gradient(180deg, color-mix(in srgb, var(--sl-color-accent) 4%, transparent), transparent 60%),
+			var(--ea-surface);
+		transition: border-color 0.15s ease;
+	}
+
+	.ea-feature:hover {
+		border-color: color-mix(in srgb, var(--sl-color-accent) 55%, var(--ea-border-strong));
+	}
+
+	.ea-feature__key {
+		align-self: flex-start;
+		padding: 0.15rem 0.5rem;
+		border-radius: 0.35rem;
+		background: var(--sl-color-accent-low);
+		color: var(--sl-color-accent-high);
+		font-family: var(--__sl-font-mono);
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+
+	.ea-feature__title {
+		margin: 0.15rem 0 0;
+		font-family: var(--ea-font-display);
+		font-size: 1.125rem;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+		color: var(--sl-color-white);
+	}
+
+	.ea-feature__body {
+		margin: 0;
+		font-size: 0.9375rem;
+		line-height: 1.6;
+		color: var(--sl-color-gray-2);
+	}
+
+	.ea-feature__body :global(code) {
+		font-family: var(--__sl-font-mono);
+		font-size: 0.82em;
+		padding: 0.05em 0.3em;
+		border-radius: 0.25rem;
+		background: var(--sl-color-bg-inline-code);
+		color: var(--sl-color-gray-1);
+	}
+
+	.ea-feature__body :global(a) {
+		color: var(--ea-link);
+		text-underline-offset: 0.2em;
+	}
+</style>

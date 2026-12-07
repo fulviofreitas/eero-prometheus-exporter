@@ -1,0 +1,48 @@
+---
+title: Prometheus exporter for eero mesh Wi-Fi
+description: eero-prometheus-exporter is an unofficial, read-only-by-default Prometheus exporter for eero mesh Wi-Fi networks. Sign in once with a verification code, and scrape network, eero, radio, device, and usage metrics from port 10052.
+template: splash
+hero:
+  title: Monitor your eero network with <span class="ea-grad">Prometheus</span>
+  tagline: An unofficial, read-only-by-default exporter for eero mesh Wi-Fi. Sign in once with a verification code, then scrape 206 metrics for your network, every eero and radio, client devices, data usage, and subscriptions.
+  actions:
+    - text: Quick start
+      link: /getting-started/quick-start/
+      icon: right-arrow
+    - text: Introduction
+      link: /getting-started/introduction/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/fulviofreitas/eero-prometheus-exporter
+      icon: github
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import InstallStrip from '../../components/InstallStrip.astro';
+import FeatureGrid from '../../components/FeatureGrid.astro';
+
+## Install
+
+<InstallStrip />
+
+The exporter requires Python 3.12 or later and an eero account with at least one network. Sign in once before you start it: without a session, `serve` exits. For pip, run `eero-exporter login you@example.com`. For a container, create the session in its volume first, as described in [Docker](/configure/docker/). The Compose command runs from a clone of the repository. For every method, see [Installation](/getting-started/installation/).
+
+## What you get
+
+<FeatureGrid />
+
+## Explore the docs
+
+<CardGrid>
+	<LinkCard title="Quick start" href="/getting-started/quick-start/" description="Install the exporter, sign in with a verification code, and see your first metrics." />
+	<LinkCard title="Configuration" href="/configure/configuration/" description="Every option as a CLI flag, an environment variable, and a YAML key, plus collection tiers and their API cost." />
+	<LinkCard title="Metrics reference" href="/reference/metrics/" description="All 206 metrics with type, labels, tier, API source path, and evidence level." />
+	<LinkCard title="Import the Grafana dashboard" href="/guides/grafana/" description="Load the bundled dashboard for network status, eero and radio health, devices, and usage." />
+</CardGrid>
+
+<aside class="ea-disclaimer" aria-label="Disclaimer">
+	<p>
+		<strong>Unofficial project.</strong> eero-prometheus-exporter is not affiliated with or endorsed by eero. The cloud API that it reads is undocumented and can change without notice, which can remove or change metrics.
+	</p>
+</aside>

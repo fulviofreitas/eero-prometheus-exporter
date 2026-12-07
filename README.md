@@ -15,7 +15,7 @@
 _A modern, async, read-only-by-default Prometheus exporter for your eero mesh WiFi network._  
 _Network health, every eero and radio, client devices, data usage, entitlements -- 206 metrics._
 
-[Get Started](../../wiki/Installation) · [Metrics](../../wiki/Metrics) · [Docker](../../wiki/Docker) · [Documentation](../../wiki)
+[Get Started](https://eero-exporter-docs.pages.dev/getting-started/quick-start/) · [Metrics](https://eero-exporter-docs.pages.dev/reference/metrics/) · [Docker](https://eero-exporter-docs.pages.dev/configure/docker/) · [Documentation](https://eero-exporter-docs.pages.dev/)
 
 </div>
 
@@ -24,11 +24,11 @@ _Network health, every eero and radio, client devices, data usage, entitlements 
 > ### ⚠️ Upgrading from 3.x? 4.0.0 is a breaking release
 >
 > - Requires **eero-api 8.x**. 3.x installs stopped working when eero-api 8.0.0 was published; 4.0.0 pins `>=8.0.2,<9` and builds images from the lock file.
-> - **36 metrics were removed** (they never had an API source) and `eero_exporter_api_requests_total{status}` is now a closed enum -- see [Removed in 4.0.0](../../wiki/Metrics#removed-in-400).
+> - **36 metrics were removed** (they never had an API source) and `eero_exporter_api_requests_total{status}` is now a closed enum -- see [Removed in 4.0.0](https://eero-exporter-docs.pages.dev/reference/metrics/#removed-in-400).
 > - The **session file is rewritten** to a new format on first use and 3.x cannot read it back. **Back it up first**; the config directory must be writable (containers: mount the directory read-write).
 > - `--data-usage` became `--include-data-usage`; `--config` is kept as an alias of `--config-file`; `--include-diagnostics` is gone.
 >
-> Upgrade and rollback steps: [Installation → Upgrading from 3.x](../../wiki/Installation#upgrading-from-3x).
+> Upgrade and rollback steps: [Upgrade from 3.x](https://eero-exporter-docs.pages.dev/guides/upgrade-from-3x/).
 
 ---
 
@@ -80,7 +80,7 @@ EERO_EXPORTER_INTERVAL=120 EERO_EXPORTER_INCLUDE_PER_EERO=true eero-exporter ser
 
 ## 📚 Documentation
 
-Full documentation in the **[Wiki](../../wiki)** — [Installation](../../wiki/Installation) · [Docker](../../wiki/Docker) · [CLI](../../wiki/CLI-Reference) · [Configuration](../../wiki/Configuration) · [Metrics](../../wiki/Metrics) · [Security](../../wiki/Security) · [Troubleshooting](../../wiki/Troubleshooting)
+Full documentation at **[eero-exporter-docs.pages.dev](https://eero-exporter-docs.pages.dev/)** — [Installation](https://eero-exporter-docs.pages.dev/getting-started/installation/) · [Docker](https://eero-exporter-docs.pages.dev/configure/docker/) · [CLI](https://eero-exporter-docs.pages.dev/reference/cli/) · [Configuration](https://eero-exporter-docs.pages.dev/configure/configuration/) · [Metrics](https://eero-exporter-docs.pages.dev/reference/metrics/) · [Security](https://eero-exporter-docs.pages.dev/configure/security/) · [Troubleshooting](https://eero-exporter-docs.pages.dev/help/troubleshooting/)
 
 ---
 

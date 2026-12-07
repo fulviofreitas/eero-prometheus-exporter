@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Render the option tables inside ``wiki/Configuration.md`` from the CLI tree.
+"""Render the option tables in the Starlight configuration page from the CLI tree.
 
 The block between ``<!-- BEGIN GENERATED: options -->`` and
-``<!-- END GENERATED: options -->`` is produced from
+``<!-- END GENERATED: options -->`` in
+``docs/src/content/docs/configure/configuration.md`` comes from
 :func:`eero_exporter.cli.describe_options`, which walks the real Typer command
-tree, so every flag, environment variable, YAML key, default and help string
+tree, so every flag, environment variable, YAML key, default, and help string
 comes from the code. The prose around the block is hand-written.
-``tests/test_metrics_doc.py`` asserts the committed block equals this
+``tests/test_metrics_doc.py`` asserts that the committed block equals this
 script's output.
 
 Usage::
@@ -27,7 +28,7 @@ from eero_exporter.cli import describe_options
 from eero_exporter.config import DEFAULT_CONFIG_FILE, ExporterConfig
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TARGET = REPO_ROOT / "wiki" / "Configuration.md"
+DEFAULT_TARGET = REPO_ROOT / "docs" / "src" / "content" / "docs" / "configure" / "configuration.md"
 BEGIN_MARKER = "<!-- BEGIN GENERATED: options -->"
 END_MARKER = "<!-- END GENERATED: options -->"
 

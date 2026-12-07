@@ -1,33 +1,40 @@
 #!/usr/bin/env python3
-"""Render ``wiki/Metrics.md`` from the metrics registry.
+"""Render ``docs/src/content/docs/reference/metrics.md`` from the metrics registry.
 
-Every table in the generated page comes from
-:func:`eero_exporter.metrics.describe_metrics` (name, type, labels, tier,
-family, source path, evidence level), so the wiki cannot drift from the code:
-``tests/test_metrics_doc.py`` asserts the committed page equals this
+Every entry in the generated page comes from the registry
+(:func:`eero_exporter.metrics.describe_metrics`: name, type, labels, tier,
+family, source path, evidence level) plus the HELP text that the metric
+objects themselves carry, so the page can't drift from the code:
+``tests/test_metrics_doc.py`` asserts that the committed page equals this
 script's output.
 
 Usage::
 
-    uv run python scripts/gen_metrics_doc.py            # rewrite wiki/Metrics.md
+    uv run python scripts/gen_metrics_doc.py            # rewrite the Starlight page
     uv run python scripts/gen_metrics_doc.py --stdout   # print instead
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+from dataclasses import fields, replace
 from pathlib import Path
 
+from prometheus_client import CollectorRegistry
+
 from eero_exporter import metrics as m
+from eero_exporter.config import ExporterConfig
 from eero_exporter.metrics import MetricProvenance
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT = REPO_ROOT / "wiki" / "Metrics.md"
+DEFAULT_OUTPUT = REPO_ROOT / "docs" / "src" / "content" / "docs" / "reference" / "metrics.md"
 
 # ---------------------------------------------------------------------------
 # Presentation metadata. Everything that is *data* (names, labels, tiers,
-# sources) comes from the registry; this block only holds prose and ordering.
+# sources, HELP text) comes from the registry; this block only holds prose,
+# ordering, and the unit table.
 # The generator refuses to run if a family, tier or removed metric is missing
 # from these maps, so adding one to metrics.py forces a docs update.
 # ---------------------------------------------------------------------------
@@ -36,18 +43,18 @@ DEFAULT_OUTPUT = REPO_ROOT / "wiki" / "Metrics.md"
 FAMILY_TITLES: dict[str, str] = {
     "exporter": "Exporter self-observability",
     "account": "Account",
-    "network": "Network identity, health and speed test",
+    "network": "Network identity, health, and speed test",
     "network_features": "Network settings and feature flags",
     "network_capabilities": "Network capabilities",
     "guest": "Guest network",
-    "eeros": "Eero nodes",
+    "eeros": "Eeros",
     "radio": "Eero radios (per band)",
     "ethernet": "Ethernet ports",
     "devices": "Client devices",
     "profiles": "Profiles",
     "data_usage": "Data usage",
     "insights": "Insights (eero Secure)",
-    "wan_burst": "WAN throughput sampling (--wan-burst, opt-in write)",
+    "wan_burst": "WAN throughput sampling (opt-in)",
     "port_forwards": "Port forwards",
     "reservations": "DHCP reservations",
     "blacklist": "Blocked devices",
@@ -59,7 +66,7 @@ FAMILY_TITLES: dict[str, str] = {
     "dns_policy": "DNS policy (eero Secure)",
     "subnets": "Subnets",
     "profile_insights": "Profile insights",
-    "rf": "RF channel utilisation",
+    "rf": "RF channel utilization",
     "per_profile": "Per-profile reads",
     "per_device": "Per-device reads",
     "device_insights": "Device insights",
@@ -69,73 +76,101 @@ FAMILY_TITLES: dict[str, str] = {
 
 #: Tier -> (enabling flag, default, cost note). Costs are GETs per network per
 #: collection cycle as measured by ``tests/test_collector_readonly.py`` and
-#: the ``EeroCollector.collect()`` docstring for the probed mesh
+#: the ``EeroCollector.collect()`` docstring for the probed network
 #: (4 eeros, 137 devices, 10 profiles).
 TIER_TABLE: dict[str, tuple[str, str, str]] = {
     "core": (
-        "per-family `--include-*` flags",
+        "Per-family `--include-*` flags",
         "on",
-        "about 16 GETs: account + networks (2), network envelope, eeros, devices, profiles, "
-        "data usage (one per period + one breakdown), insights (3), port forwards, "
-        "reservations, blacklist",
+        "About 16 GETs: account and networks (2), network envelope, eeros, devices, profiles, "
+        "data usage (one per period plus one breakdown), insights (3), port forwards, "
+        "reservations, and blocked devices.",
     ),
     "extended": (
         "`--include-extended`",
         "on",
         "+12 GETs, fixed cost: entitlements, WPA3 per band, fast transition, permissions, "
-        "members, notification settings, unread flag, DNS content filter, subnets, "
-        "profile insights (3)",
+        "members, notification settings, unread flag, DNS content filter, subnets, and "
+        "profile insights (3).",
     ),
     "rf": (
         "`--include-rf`",
         "on",
-        "+1 GET: a single unparameterised channel-utilisation call covering every eero and band",
+        "+1 GET: one unparameterized channel-utilization call that covers every eero and band.",
     ),
     "per_profile": (
         "`--include-per-profile`",
         "off",
-        "+1 GET per profile (DNS policy applications, needs eero Secure)",
+        "+1 GET per profile (DNS policy applications; needs eero Secure).",
     ),
     "per_device": (
         "`--include-per-device`",
         "off",
-        "+3 GETs (list-level device insights, one per insight type); high series cardinality "
-        "on large meshes",
+        "+3 GETs (list-level device insights, one per insight type). High series cardinality "
+        "on large networks.",
     ),
     "per_eero": (
         "`--include-per-eero`",
         "off",
-        "+3 GETs per eero: nightlight (Beacon only), connections, OUI check",
+        "+3 GETs per eero: nightlight (Beacon only), connections, and OUI check.",
     ),
     "unverified": (
         "`--include-unverified`",
         "off",
-        "+12 GETs: families whose payload was empty or absent on the probed mesh; parsers are "
-        "defensive and log the observed keys at DEBUG",
+        "+12 GETs for families whose payload was empty or absent on the probed network. The "
+        "parsers are defensive and log the keys they see at DEBUG level.",
     ),
 }
+
+#: Metric-name suffix -> unit, checked in order (first match wins). The names
+#: follow the Prometheus naming conventions; each suffix was checked against
+#: the HELP text of every metric that carries it. Names without a matching
+#: suffix have no physical unit and fall through to :func:`unit_for`'s
+#: "none" cases.
+UNIT_SUFFIXES: tuple[tuple[str, str], ...] = (
+    ("_timestamp_seconds", "seconds (Unix time: seconds since 1970-01-01 00:00:00 UTC)"),
+    ("_seconds", "seconds"),
+    ("_bytes", "bytes"),
+    ("_mbps", "megabits per second"),
+    ("_dbm", "dBm (decibel-milliwatts)"),
+    ("_percent", "percent"),
+    ("_mhz", "megahertz"),
+    ("_minutes", "minutes"),
+    ("_ppm", "parts per million"),
+    ("_bars", "bars (0 to 5)"),
+    ("_packets", "packets"),
+    ("_drops", "dropped packets"),
+    ("_retries", "transmit retries"),
+    ("_count", "none (a count)"),
+)
+
+#: Matches the state legend that boolean gauges put in their HELP text, such
+#: as ``(1=yes, 0=no)`` or ``(1=supported)``.
+_STATE_LEGEND = re.compile(r"\(1=([^,()]+?)(?:, 0=([^()]+?))?\)")
 
 #: ``eero_exporter_api_requests_total{status}`` -- the closed vocabulary from
 #: :data:`eero_exporter.metrics.API_STATUS_VALUES` with its meaning.
 STATUS_MEANINGS: dict[str, str] = {
-    "success": "The request completed and its payload was parsed.",
-    "error": "A generic API error not mapped to a more specific class (for example a blocked "
-    "client version, or an unrecognised domain error).",
-    "auth": "HTTP 401 that the SDK could not refresh. The network scrape is aborted, `eero_up` "
-    "drops to 0 and the session file is deleted by the SDK; run `eero-exporter login` again.",
-    "not_found": "HTTP 404 -- the resource or feature does not exist on this network. An "
-    "expected state (for example `multistaticip` on most meshes), not an error.",
-    "access_denied": "HTTP 403 -- the account role lacks the permission "
+    "success": "The request completed and the exporter parsed its payload.",
+    "error": "A generic API error that no more specific status covers, for example a blocked "
+    "client version or an unrecognized domain error.",
+    "auth": "HTTP 401 that the SDK couldn't refresh. The exporter aborts the collection cycle, "
+    "`eero_up` drops to 0, and the SDK deletes the session file. Run `eero-exporter login` "
+    "again.",
+    "not_found": "HTTP 404: the resource or feature doesn't exist on this network. This is an "
+    "expected state, not an error (for example `multistaticip` on most networks).",
+    "access_denied": "HTTP 403: the account role lacks the permission "
     "(see `eero_network_permission`).",
-    "premium_required": "The endpoint needs an eero Plus/Secure subscription. An expected state.",
-    "feature_unavailable": "The eero is offline or the feature does not exist on this hardware "
-    "(for example nightlight on a non-Beacon node). An expected state.",
+    "premium_required": "The endpoint needs an eero Plus or Secure subscription. This is an "
+    "expected state.",
+    "feature_unavailable": "The eero is offline, or the feature doesn't exist on this hardware "
+    "(for example nightlight on an eero that isn't a Beacon). This is an expected state.",
     "rate_limited": "HTTP 429 or `error.rate.limit`. Increase `--interval` or disable optional "
     "tiers.",
-    "validation": "The SDK rejected an argument before sending, or the API returned a 400 "
-    "form error. Usually a malformed identifier -- please report it.",
-    "transport": "DNS failure, connection error or timeout. Transient; the bounded "
-    "`--get-retries` applies.",
+    "validation": "The SDK rejected an argument before sending it, or the API returned a 400 "
+    "form error. This usually means a malformed identifier. Report it as a bug.",
+    "transport": "DNS failure, connection error, or timeout. This is transient; the bounded "
+    "`--get-retries` setting applies.",
 }
 
 #: Removed metric -> (replacement or "", reason).
@@ -273,43 +308,160 @@ PROMQL_EXAMPLES = """\
 # Is the exporter collecting successfully?
 eero_up == 1
 
-# API calls that did not succeed, by endpoint and status (5m rate)
+# API calls that did not succeed, by endpoint and status (5-minute rate)
 sum by (endpoint, status) (rate(eero_exporter_api_requests_total{status!="success"}[5m]))
 
-# Expected non-success states you can ignore on most meshes
+# Expected non-success states that you can ignore on most networks
 eero_exporter_api_requests_total{status=~"premium_required|feature_unavailable|not_found"}
 
-# Requests issued per collection cycle (watch the ~100 req/min API limit)
+# Requests issued per collection cycle (the API allows about 100 per minute)
 eero_exporter_api_requests_last_cycle
 
 # Eeros with a firmware update pending
 eero_eero_update_available == 1
 
-# Devices with a weak signal
+# Devices with a weak signal (below -70 dBm)
 eero_device_signal_strength_dbm < -70
 
-# Busiest radios in the mesh (per eero and band)
+# Busiest radios in the network (per eero and band)
 topk(5, eero_eero_radio_channel_utilization_percent)
 
-# Daily download per device, top 10
-topk(10, eero_device_data_usage_bytes{period="day", direction="download"})
+# Top 10 devices by download in the current data-usage period
+topk(10, eero_device_data_usage_bytes{period="current", direction="download"})
 
-# Which eero Secure features is the network entitled to?
+# Premium features that the network is entitled to
 eero_network_feature_entitled == 1
 ```"""
 
 
+#: The one family whose metrics depend on the opt-in burst-reporter request.
+BURST_FAMILY = "wan_burst"
+
+#: Tag variants (CSS classes ``api-tag--<variant>``) for each metric type.
+TYPE_TAGS = frozenset({"gauge", "counter", "info"})
+EVIDENCE_TAGS = frozenset({"verified", "documented", "inferred"})
+
+_STATE_SET_UNIT = "none (info metric: value is 1, labels carry the data)"
+
+
+def _code(value: str) -> str:
+    """Wrap a value in an inline code span."""
+    if "`" in value:
+        raise SystemExit(f"cannot render a backtick inside a code span: {value!r}")
+    return f"`{value}`"
+
+
+def _cell(value: str) -> str:
+    """Escape pipes so the value can sit in a Markdown table cell."""
+    return value.replace("|", "\\|")
+
+
 def _tick(value: str) -> str:
     """Wrap a value in backticks, escaping pipes for Markdown tables."""
-    return f"`{value.replace('|', '\\|')}`"
+    return f"`{_cell(value)}`"
+
+
+def _prose(text: str) -> str:
+    """Escape HTML-significant characters outside of inline code spans."""
+    parts = text.split("`")
+    for index in range(0, len(parts), 2):
+        parts[index] = parts[index].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return "`".join(parts)
 
 
 def _labels(labels: tuple[str, ...]) -> str:
-    return ", ".join(_tick(label) for label in labels) if labels else "-"
+    return ", ".join(_code(label) for label in labels) if labels else "none"
+
+
+def _tag(variant: str) -> str:
+    return f'<span class="api-tag api-tag--{variant}">{variant}</span>'
+
+
+def _full_config() -> ExporterConfig:
+    """Return a config with every tier, family, and opt-in flag switched on."""
+    base = ExporterConfig()
+    switches = {
+        f.name: True
+        for f in fields(base)
+        if isinstance(getattr(base, f.name), bool)
+        and (f.name.startswith("include_") or f.name == "wan_burst")
+    }
+    return replace(base, **switches)
+
+
+def collect_help(rows: list[MetricProvenance]) -> dict[str, str]:
+    """Read the HELP text of every declared metric from a private registry.
+
+    The registry's ``collect()`` reports Counter families without the
+    ``_total`` suffix and Info families without ``_info``; this maps each
+    family back to its declared name.
+
+    Raises:
+        SystemExit: If a declared metric has no HELP text.
+    """
+    registry = CollectorRegistry()
+    m.register_metrics(_full_config(), registry)
+    documentation = {family.name: family.documentation for family in registry.collect()}
+
+    help_text: dict[str, str] = {}
+    for row in rows:
+        candidates = [row.name]
+        if row.type == "counter" and row.name.endswith("_total"):
+            candidates.append(row.name.removesuffix("_total"))
+        if row.type == "info" and row.name.endswith("_info"):
+            candidates.append(row.name.removesuffix("_info"))
+        text = next((documentation[c] for c in candidates if c in documentation), "").strip()
+        if not text:
+            raise SystemExit(f"{row.name} has no HELP text in the registry")
+        help_text[row.name] = text
+    return help_text
+
+
+def help_sentence(text: str) -> str:
+    """Return the HELP text as an escaped sentence that ends in a period."""
+    sentence = text if text.endswith(".") else text + "."
+    return _prose(sentence)
+
+
+def unit_for(row: MetricProvenance, help_text: str) -> str:
+    """Return the unit line for one metric.
+
+    The unit comes from the name suffix (see :data:`UNIT_SUFFIXES`). Metrics
+    without a physical unit say so: info metrics, counters, and boolean
+    gauges (whose HELP text carries a ``(1=..., 0=...)`` legend) get a precise
+    description, and everything else is "none".
+    """
+    if row.type == "info":
+        return _STATE_SET_UNIT
+    if row.type == "counter":
+        return "none (cumulative count since the exporter started)"
+    for suffix, unit in UNIT_SUFFIXES:
+        if row.name.endswith(suffix):
+            return unit
+    if row.name.endswith("_total"):
+        return "none (a count)"
+    legend = _STATE_LEGEND.search(help_text)
+    if legend:
+        one, zero = legend.group(1), legend.group(2)
+        states = f"1 = {one}, 0 = {zero}" if zero else f"1 = {one}"
+        return f"none ({states})"
+    return "none"
+
+
+def _gate_text(family: str, tier: str) -> str:
+    """Describe how a family is switched on, with the flag and its default."""
+    if tier == "core":
+        flag_name = m._FAMILY_INCLUDE_FLAG.get(family)
+        if flag_name is None:
+            return "always on"
+        default = "on" if getattr(ExporterConfig(), flag_name) else "off"
+        return f"toggled by `--{flag_name.replace('_', '-')}` (default {default})"
+    flag, default, _ = TIER_TABLE[tier]
+    return f"toggled by {flag} (default {default})"
 
 
 def _validate(rows: list[MetricProvenance]) -> None:
-    """Fail loudly when the registry has something this page does not describe."""
+    """Fail loudly when the registry has something this page doesn't describe."""
     families = {row.family for row in rows}
     missing_families = families - FAMILY_TITLES.keys()
     if missing_families:
@@ -336,6 +488,12 @@ def _validate(rows: list[MetricProvenance]) -> None:
             f"extra={sorted(extra_removed)}"
         )
 
+    for row in rows:
+        if row.type not in TYPE_TAGS:
+            raise SystemExit(f"{row.name}: no tag style for metric type {row.type!r}")
+        if row.evidence not in EVIDENCE_TAGS:
+            raise SystemExit(f"{row.name}: no tag style for evidence level {row.evidence!r}")
+
 
 def _family_order(rows: list[MetricProvenance]) -> list[str]:
     present = {row.family for row in rows}
@@ -343,15 +501,56 @@ def _family_order(rows: list[MetricProvenance]) -> list[str]:
 
 
 def _anchor(title: str) -> str:
-    """GitHub-style heading anchor."""
-    keep = "".join(ch for ch in title.lower() if ch.isalnum() or ch in " -")
+    """Heading anchor as Starlight (github-slugger) builds it."""
+    keep = "".join(ch for ch in title.lower() if ch.isalnum() or ch in " -_")
     return keep.replace(" ", "-")
+
+
+def _replacement_cell(replacement: str) -> str:
+    """Format a replacement name, keeping a trailing note outside the code span."""
+    if not replacement:
+        return "none"
+    name, _, note = replacement.partition(" (")
+    return _tick(name) + (f" ({note}" if note else "")
+
+
+def exposed_name(row: MetricProvenance) -> str:
+    """Return the sample name that ``/metrics`` exposes for ``row``.
+
+    ``prometheus_client`` appends ``_info`` to every info metric, so the
+    declared name and the name you query differ for that type.
+    """
+    return f"{row.name}_info" if row.type == "info" else row.name
+
+
+def _render_metric(row: MetricProvenance, help_text: str) -> list[str]:
+    """Render one metric entry."""
+    tags = [_tag(row.type), _tag(row.evidence)]
+    if row.family == BURST_FAMILY:
+        tags.append(_tag("burst"))
+    lines = [
+        f"### {_code(row.name)}",
+        " ".join(tags),
+        "",
+        help_sentence(help_text),
+        "",
+    ]
+    if row.type == "info":
+        lines.append(f"- **Query as:** {_code(exposed_name(row))}")
+    return lines + [
+        f"- **Labels:** {_labels(row.labels)}",
+        f"- **Unit:** {unit_for(row, help_text)}",
+        f"- **Tier:** {_code(row.tier)} ({_gate_text(row.family, row.tier)})",
+        f"- **Source:** {_code(row.source)}",
+        "",
+    ]
 
 
 def render() -> str:
     """Build the whole Markdown page."""
     rows = m.describe_metrics()
     _validate(rows)
+    help_texts = collect_help(rows)
 
     by_family: dict[str, list[MetricProvenance]] = {}
     for row in rows:
@@ -362,7 +561,17 @@ def render() -> str:
         tier_counts[row.tier] = tier_counts.get(row.tier, 0) + 1
 
     out: list[str] = []
-    out.append("# Metrics Reference")
+    out.append("---")
+    out.append("title: Metrics reference")
+    out.append(
+        f'description: "Reference for all {len(rows)} Prometheus metrics that the eero exporter '
+        "declares. Each entry gives the metric type, labels, unit, help text, collection tier, "
+        'source path, and evidence level."'
+    )
+    out.append("tableOfContents:")
+    out.append("  minHeadingLevel: 2")
+    out.append("  maxHeadingLevel: 2")
+    out.append("---")
     out.append("")
     out.append(
         "<!-- GENERATED FILE: do not edit by hand. Regenerate with "
@@ -371,35 +580,47 @@ def render() -> str:
     )
     out.append("")
     out.append(
-        f"The exporter declares **{len(rows)} metrics** in {len(by_family)} resource families. "
-        "Every metric is read from the eero cloud API with GET requests only; the exporter "
-        "never changes anything on your network. The one exception is the opt-in `--wan-burst` "
-        "family, whose burst-reporter POST asks the cloud to refresh live per-device usage "
-        "and changes no setting."
+        f"The exporter declares **{len(rows)} metrics** in {len(by_family)} families. "
+        "It reads network data from the eero cloud API with GET requests and never changes "
+        "anything on your network. The one exception is the opt-in `--wan-burst` family: its "
+        "burst-reporter POST asks the cloud to refresh live per-device usage and changes no "
+        "setting."
     )
     out.append("")
     out.append(
-        "Each table lists the metric name, its Prometheus type, labels, the collection tier "
-        "that has to be enabled for it to be exposed, the evidence level for its source, and "
-        "the API path it is read from. Metrics whose family is disabled do not appear on "
-        "`/metrics` at all (no empty `# HELP` lines)."
+        "Each entry lists the metric type, labels, unit, help text, collection tier, API "
+        "source path, and evidence level. If a family is disabled, its metrics don't appear "
+        "on `/metrics`, not even as empty `# HELP` lines."
     )
     out.append("")
-    out.append("**Evidence levels**")
+    out.append(
+        "The tags next to each metric name show its type and evidence level. Metrics "
+        'tagged <span class="api-tag api-tag--burst">burst</span> depend on the '
+        "opt-in burst-reporter request that the exporter sends when you set "
+        "`--wan-burst`."
+    )
+    out.append("")
+    out.append(
+        "Each heading is the name declared in the metrics registry. For info metrics, "
+        "`/metrics` appends `_info` to that name, so each info entry also shows the name "
+        "to use in PromQL on its **Query as** line."
+    )
+    out.append("")
+    out.append("## Evidence levels")
     out.append("")
     out.append("| Level | Meaning |")
     out.append("|---|---|")
     out.append(
-        "| `verified` | The path was observed on a live mesh by the read-only probe and "
-        "parses as declared. |"
+        "| `verified` | The read-only probe called the path on a live network, and the "
+        "payload parses as declared. |"
     )
     out.append(
-        "| `documented` | The path is named in the eero-api SDK or its wiki but was empty or "
-        "absent on the probed mesh. |"
+        "| `documented` | The [eero-api documentation](https://eero-api-docs.pages.dev/) "
+        "names the path, but the probe found it empty or absent. |"
     )
     out.append(
-        "| `inferred` | Kept from a pre-4.0.0 metric whose exact path was not re-verified by "
-        "the probe; parsed defensively. |"
+        "| `inferred` | The path comes from a metric that existed before 4.0.0, and the probe "
+        "didn't re-verify it. The exporter parses it defensively. |"
     )
     out.append("")
 
@@ -407,12 +628,19 @@ def render() -> str:
     out.append("## Collection tiers")
     out.append("")
     out.append(
-        "Families are grouped into tiers. A tier is enabled with one `serve` flag "
-        "(or its `EERO_EXPORTER_*` environment variable / YAML key -- see "
-        "[Configuration](Configuration)). GET counts are per network per collection cycle "
-        "on the reference mesh (4 eeros, 137 devices, 10 profiles): **29 with the defaults**, "
-        "**66 with every tier on**. The eero API allows roughly 100 requests per minute."
+        "The exporter groups families into tiers. To enable a tier, use one `serve` flag, "
+        "its `EERO_EXPORTER_*` environment variable, or its YAML key (see "
+        "[Configuration](/configure/configuration/)). The GET counts below are per network "
+        "per collection cycle on the reference network (4 eeros, 137 devices, 10 profiles): "
+        "**29 with the defaults** and **66 with every tier on**."
     )
+    out.append("")
+    out.append(":::caution")
+    out.append(
+        "The eero API allows about 100 requests per minute. Each tier adds GET requests to "
+        "every collection cycle, so increase `--interval` before you enable more tiers."
+    )
+    out.append(":::")
     out.append("")
     out.append("| Tier | Enable with | Default | Metrics | Cost per cycle |")
     out.append("|---|---|---|---:|---|")
@@ -426,18 +654,19 @@ def render() -> str:
         flag for family, flag in m._FAMILY_INCLUDE_FLAG.items() if family not in by_family
     )
     out.append(
-        "Core families with their own flag: "
+        "These core families have their own flag: "
         + ", ".join(f"`{family}` (`--{flag.replace('_', '-')}`)" for family, flag in gated_present)
         + ". Every other core family is always on."
     )
     if gated_absent:
         out.append("")
         out.append(
-            "Flags that gate reads inside other families rather than a family of their own: "
+            "These flags gate reads inside other families, not a family of their own: "
             + ", ".join(f"`--{flag.replace('_', '-')}`" for flag in gated_absent)
-            + " (`--no-premium` skips the premium sub-collector and the eero Secure DNS "
-            "content-filter read; `--include-thread` is accepted for compatibility but gates "
-            "nothing in 4.0.0 -- the Thread read lives in the `unverified` tier)."
+            + ". `--include-premium` is the master switch for every subscription-gated read "
+            "(insights, channel utilization, advanced content filter, and current usage); "
+            "to turn it off, use `--no-premium`. The exporter accepts `--include-thread`, but "
+            "no metric depends on it: `eero_network_thread_enabled` is always on."
         )
     out.append("")
 
@@ -447,48 +676,31 @@ def render() -> str:
     for family in _family_order(rows):
         title = FAMILY_TITLES[family]
         out.append(f"- [{title}](#{_anchor(title)}) ({len(by_family[family])})")
-    out.append("- [`eero_exporter_api_requests_total{status}` values](#api-request-status-values)")
+    out.append("- [API request status values](#api-request-status-values)")
     out.append("- [PromQL examples](#promql-examples)")
     out.append("- [Removed in 4.0.0](#removed-in-400)")
     out.append("")
 
-    # -- per-family tables ---------------------------------------------------
+    # -- per-family entries --------------------------------------------------
     for family in _family_order(rows):
         title = FAMILY_TITLES[family]
         tier = m.FAMILY_TIER[family]
         out.append(f"## {title}")
         out.append("")
-        gate = m._FAMILY_INCLUDE_FLAG.get(family)
-        if tier == "core" and gate:
-            out.append(
-                f"Family `{family}` -- tier `core`, toggled by `--{gate.replace('_', '-')}` "
-                f"(default on)."
-            )
-        elif tier == "core":
-            out.append(f"Family `{family}` -- tier `core`, always on.")
-        else:
-            flag, default, _ = TIER_TABLE[tier]
-            out.append(
-                f"Family `{family}` -- tier `{tier}`, enabled with {flag} (default {default})."
-            )
+        out.append(f"Family `{family}`, tier `{tier}`: {_gate_text(family, tier)}.")
         out.append("")
-        out.append("| Metric | Type | Labels | Tier | Evidence | Source |")
-        out.append("|---|---|---|---|---|---|")
         for row in sorted(by_family[family], key=lambda r: r.name):
-            out.append(
-                f"| {_tick(row.name)} | {row.type} | {_labels(row.labels)} | `{row.tier}` | "
-                f"`{row.evidence}` | {_tick(row.source)} |"
-            )
-        out.append("")
+            out.extend(_render_metric(row, help_texts[row.name]))
 
     # -- status enum ---------------------------------------------------------
     out.append("## API request status values")
     out.append("")
     out.append(
-        "`eero_exporter_api_requests_total{endpoint,status}` uses a closed `status` vocabulary "
-        "derived from the exception class the adapter raised -- never from message text, and "
-        'never the raw API `error_code`. Sum failures with `status!="success"`; the three '
-        "expected states below are not failures."
+        "`eero_exporter_api_requests_total{endpoint,status}` uses a closed `status` "
+        "vocabulary. The adapter derives the value from the exception class it raised, "
+        "never from message text and never from the raw API `error_code`. To count "
+        'failures, sum `status!="success"`. The three expected states (`premium_required`, '
+        "`feature_unavailable`, and `not_found`) aren't failures."
     )
     out.append("")
     out.append("| `status` | Meaning |")
@@ -497,11 +709,11 @@ def render() -> str:
         out.append(f"| `{status}` | {STATUS_MEANINGS[status]} |")
     out.append("")
     out.append(
-        "`eero_exporter_scrape_errors_total{error_type}` counts whole-cycle failures with "
-        "`error_type` in `auth`, `api`, `network`, `rate_limit` or `unknown`, plus "
-        "`collector`: one metric family failed on an unexpected payload shape and was "
-        "skipped while the rest of the cycle completed. Its traceback is logged at ERROR; "
-        "please report it."
+        "`eero_exporter_scrape_errors_total{error_type}` counts whole-cycle failures. "
+        "`error_type` is one of `auth`, `api`, `network`, `rate_limit`, or `unknown`, plus "
+        "`collector`: one family failed on an unexpected payload shape, and the exporter "
+        "skipped it while the rest of the cycle completed. The exporter logs the traceback "
+        "at ERROR level. Report it as a bug."
     )
     out.append("")
 
@@ -516,22 +728,22 @@ def render() -> str:
     out.append("")
     out.append(
         f"These {len(m.REMOVED_IN_4_0_0)} metric names no longer exist. Each had no source in "
-        "the eero API (most never produced a sample) or was renamed. Update dashboards and "
-        "alerts that reference them."
+        "the eero API (most never produced a sample) or was renamed. Update the dashboards "
+        "and alerts that reference them."
     )
     out.append("")
     out.append("| Removed metric | Replacement | Reason |")
     out.append("|---|---|---|")
     for name in sorted(m.REMOVED_IN_4_0_0):
         replacement, reason = REMOVED_METRICS[name]
-        out.append(f"| {_tick(name)} | {_tick(replacement) if replacement else '-'} | {reason} |")
+        out.append(f"| {_tick(name)} | {_replacement_cell(replacement)} | {reason} |")
     out.append("")
     out.append(
-        "Also removed: the `original_speed` and `derated_reason` fields of "
-        "`eero_ethernet_port_info` (always null), the `endpoint` values `backup`, "
-        "`backup_status`, `premium` and `sqm` on `eero_exporter_api_requests_total` "
-        '(those reads were folded into the network envelope), and the `status="error"` '
-        "catch-all semantics -- see the status table above."
+        "This release also removed the `original_speed` and `derated_reason` fields of "
+        "`eero_ethernet_port_info` (they were always null), the `endpoint` values `backup`, "
+        "`backup_status`, `premium`, and `sqm` on `eero_exporter_api_requests_total` "
+        "(the network envelope now covers those reads), and the catch-all meaning of "
+        '`status="error"` (see the status table above).'
     )
     out.append("")
     return "\n".join(out)

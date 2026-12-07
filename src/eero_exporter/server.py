@@ -572,7 +572,7 @@ class MetricsHandler(BaseHTTPRequestHandler):
         <code>- targets: ['localhost:10052']</code>
         <p style="margin-top: 20px;">
             <a href="https://github.com/fulviofreitas/eero-prometheus-exporter">GitHub</a> ·
-            <a href="https://github.com/fulviofreitas/eero-prometheus-exporter/wiki">Documentation</a>
+            <a href="https://eero-exporter-docs.pages.dev/">Documentation</a>
         </p>
     </div>
 </body>

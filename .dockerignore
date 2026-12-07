@@ -1,0 +1,2 @@
+# The Starlight docs site is not part of the image (node_modules is large).
+docs/

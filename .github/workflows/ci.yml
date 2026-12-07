@@ -51,13 +51,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           # Paths that cannot affect lint, tests or the build; any other path runs the full pipeline
-          DOCS_ONLY: '^[^/]+\.md$|^\.github/.+\.md$|^\.github/ISSUE_TEMPLATE/|^(docs|wiki)/|^LICENSE$'
+          DOCS_ONLY: '^[^/]+\.md$|^\.github/.+\.md$|^\.github/ISSUE_TEMPLATE/|^docs/|^LICENSE$'
+          # Generated pages that tests/test_metrics_doc.py checks for drift; changing one runs the tests
+          GENERATED: '^docs/src/content/docs/(reference/metrics|configure/configuration)\.md$'
         run: |
           # Fall back to the full pipeline on manual runs, new branches or an unreachable base
           code=true
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" && -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] \
             && changed=$(git diff --name-only "$BASE_SHA" HEAD) && [[ -n "$changed" ]] \
-            && ! grep -qvE "$DOCS_ONLY" <<< "$changed"; then
+            && ! grep -qvE "$DOCS_ONLY" <<< "$changed" && ! grep -qE "$GENERATED" <<< "$changed"; then
             code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
