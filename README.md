@@ -94,6 +94,6 @@ Full documentation at **[eero-exporter-docs.pages.dev](https://eero-exporter-doc
 
 ## 📊 Repository Metrics
 
-![Repository Metrics](./metrics.repository.svg)
+![Repository Metrics](https://raw.githubusercontent.com/fulviofreitas/eero-prometheus-exporter/metrics/metrics.repository.svg)
 
 </div>
