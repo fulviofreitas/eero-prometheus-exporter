@@ -96,7 +96,7 @@ jobs:
     name: 🐳 Docker
     needs: check-release
     if: needs.check-release.outputs.released == 'true'
-    uses: fulviofreitas/workflow-arsenal/.github/workflows/docker-build.yml@b776a4a4406bbf57c5760f5279c95377cf9ffec3 # v1.1.0
+    uses: fulviofreitas/workflow-arsenal/.github/workflows/docker-build.yml@64a4db203a1a4074ed5825deb2f82808137fcae0 # v1.1.1
     permissions:
       contents: read
       packages: write
