@@ -485,3 +485,38 @@ def test_serve_rejects_negative_backoff(tmp_path: Path) -> None:
         app, ["serve", "--session-file", str(session), "--premium-backoff-max", "-1"]
     )
     assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# collection_interval validation
+#
+# A zero/negative interval makes `collection_loop`'s wait expire
+# immediately, so cycles run back-to-back and hammer the eero API; a
+# non-int (e.g. a quoted YAML string) crashes the wait outright.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [0, -1, -60, 1.5, "60", True])
+def test_non_positive_or_non_int_collection_interval_is_rejected(bad: object) -> None:
+    with pytest.raises(ValueError, match="collection_interval"):
+        ExporterConfig(collection_interval=bad)  # type: ignore[arg-type]
+
+
+def test_collection_interval_override_is_validated() -> None:
+    with pytest.raises(ValueError, match="collection_interval"):
+        ExporterConfig().merge_overrides(collection_interval=0)
+
+
+def test_zero_collection_interval_in_yaml_falls_back_to_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({"collection_interval": 0}))
+    assert ExporterConfig.from_file(path).collection_interval == 60
+
+
+def test_serve_rejects_zero_interval(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    session = tmp_path / "session.json"
+    session.write_text("{}")
+    result = CliRunner().invoke(app, ["serve", "--session-file", str(session), "--interval", "0"])
+    assert result.exit_code != 0
