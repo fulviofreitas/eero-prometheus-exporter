@@ -197,8 +197,8 @@ No image was rejected.
   pinned action SHAs. It runs on pushes to `master` that change `docs/**` or the workflow
   file, and on manual dispatch. It uses a non-cancelling `-production` concurrency group,
   `permissions: {}` at the top level, `contents: read` and `deployments: write` on the job,
-  checkout without persisted credentials, Node 24 without a dependency cache, and Wrangler
-  4.171.0.
+  checkout without persisted credentials, Node 26 without a dependency cache, and a pinned
+  Wrangler version.
 - **Releases and the image.** `release.yml` and `docker-publish.yml` run through
   `workflow_run` chains, which don't support path filters. A `docs:` commit (without the
   `README` scope) matches no release rule in `.releaserc.json`, so semantic-release publishes

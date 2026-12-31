@@ -4,7 +4,7 @@ This directory holds the source of the documentation site for eero-prometheus-ex
 
 ## Requirements
 
-Node.js 22.23.4 or later (see `engines` in `package.json`). CI builds with Node.js 24.
+Node.js 22.23.4 or later (see `engines` in `package.json`). CI builds with Node.js 26.
 
 ## Commands
 
