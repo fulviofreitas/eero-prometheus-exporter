@@ -201,8 +201,17 @@ class ExporterConfig:
         """Validate cross-field and range constraints.
 
         Raises:
-            ValueError: If ``premium_backoff_max`` is not an integer >= 0.
+            ValueError: If ``collection_interval`` is not an integer >= 1, or
+                ``premium_backoff_max`` is not an integer >= 0.
         """
+        # A zero/negative interval makes the collection loop's wait expire
+        # immediately, so cycles run back-to-back against the eero API's
+        # rate limit; a non-int (e.g. a quoted YAML string) crashes the
+        # wait outright. Reject both here so every source (CLI, env, YAML)
+        # is covered, mirroring the premium_backoff_max check below.
+        interval = self.collection_interval
+        if isinstance(interval, bool) or not isinstance(interval, int) or interval < 1:
+            raise ValueError(f"collection_interval must be an integer >= 1, got {interval!r}")
         backoff = self.premium_backoff_max
         if isinstance(backoff, bool) or not isinstance(backoff, int) or backoff < 0:
             raise ValueError(f"premium_backoff_max must be an integer >= 0, got {backoff!r}")

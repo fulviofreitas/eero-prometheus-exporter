@@ -473,6 +473,7 @@ def serve(
         "-i",
         envvar=envvar_name("--interval"),
         show_envvar=True,
+        min=1,
         help="Collection interval in seconds",
     ),
     session_file: Path | None = _session_file_option(),
