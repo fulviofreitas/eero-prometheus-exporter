@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [4.11.0](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.10.1...v4.11.0) (2026-12-31)
+
+### ✨ Features
+
+* **deps:** update eero-api to 8.5.6 ([#195](https://github.com/fulviofreitas/eero-prometheus-exporter/issues/195)) ([f308e24](https://github.com/fulviofreitas/eero-prometheus-exporter/commit/f308e243f599c02bb4576fa4eaeea01c31602a28))
+
 ## [4.10.1](https://github.com/fulviofreitas/eero-prometheus-exporter/compare/v4.10.0...v4.10.1) (2026-12-31)
 
 ### 🐛 Bug Fixes
