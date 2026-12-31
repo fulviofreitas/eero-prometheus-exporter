@@ -124,6 +124,23 @@
     },
 
     // ==========================================================================
+    // 🐳 Python Docker base image: Require review
+    // ==========================================================================
+    // A new Python version changes the interpreter of the published image. CI builds
+    // the image but doesn't run it, so check the Python version by hand first.
+    {
+      matchDatasources: ["docker"],
+      matchPackageNames: ["python"],
+      matchUpdateTypes: ["major", "minor"],
+      description: "Python Docker base major/minor updates require manual review",
+      automerge: false,
+      // Replaces the default labels, so that these never get "automerge"
+      labels: ["dependencies", "renovate"],
+      addLabels: ["needs-review"],
+      reviewers: ["fulviofreitas"],
+    },
+
+    // ==========================================================================
     // 🟣 Security updates: High priority
     // ==========================================================================
     {
@@ -206,16 +223,6 @@
         "- [eero-api Releases](https://github.com/fulviofreitas/eero-api/releases)",
         "- [eero-api deprecations](https://eero-api-docs.pages.dev/project/deprecations/)",
       ],
-    },
-
-    // ==========================================================================
-    // ⏸️ Hold: python Docker base image below 3.15
-    // ==========================================================================
-    {
-      matchDatasources: ["docker"],
-      matchPackageNames: ["python"],
-      allowedVersions: "<3.15",
-      description: "Hold python Docker base below 3.15: PyYAML has no cp315 wheel and its sdist build segfaults on Python 3.15 (https://github.com/yaml/pyyaml/issues/951). Lift this hold when PyYAML ships cp315 wheels.",
     },
   ],
 
