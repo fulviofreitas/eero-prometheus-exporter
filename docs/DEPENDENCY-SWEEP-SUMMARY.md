@@ -4,7 +4,7 @@ This file records how the issues and pull requests that were open on 2026-12-31 
 merged, or closed. It lives outside `src/content/docs/`, so the site doesn't publish it.
 
 - Dates: 2026-12-31 to 2027-01-01 (UTC)
-- Releases: 4.10.1 and 4.11.0
+- Releases: 4.10.1, 4.11.0, and 4.11.1
 - Result: #152 is closed, and every pull request that was open at the start is merged or closed.
   The Renovate dashboard (#8) was out of scope.
 
@@ -21,6 +21,9 @@ merged, or closed. It lives outside `src/content/docs/`, so the site doesn't pub
 | #184 | Inter 5.3.2 | Merged | `ec9446f` |
 | #194 | Fontsource packages 6.0.2 | Merged with owner approval | `38b9f35` |
 | #199 | Docker base image on Python 3.15 | Merged with owner approval, closed #152 | `f9f5faa` |
+| #201 | Python 3.15 in CI, image started on amd64 and arm64 | Follow-up, merged | `b8cccc4` |
+| #202 | Keep valid settings when one in the config file is invalid | Follow-up, merged | `becb0a3` |
+| #203 | Patched `domutils` and `css-what` for the docs build | Follow-up | This change |
 | #179 | Node.js 26 in `deploy-docs.yml` | Closed by Renovate, because #197 made the same change | None |
 
 Some targets moved during the sweep: #195 from 8.5.5 to 8.5.6, #181 from 7.5.5 to 7.5.8, and #194
@@ -63,7 +66,9 @@ Subagents: `docker-expert`, `surgeon-reviewer`.
   `needs-review` and leaves out `automerge`. Without it, #199 would have been labeled `automerge`.
 - Renovate doesn't recreate an update whose pull request was closed, so #199 was requested from the
   dashboard. The `automerge` label was removed from the closed #148.
-- Not tested: an arm64 build of the new image, running the image, and a long run.
+- #201 closed the gaps in CI: it now tests Python 3.15, builds the image on amd64 and arm64, and
+  starts each image without network access until its health check passes.
+- Not tested: the published image against a real eero account, and a long run.
 
 ### #181, #183, #184, and #194: docs site
 
@@ -82,12 +87,13 @@ Subagents: `dependency-manager`, `build-engineer`, `frontend-developer` (#194), 
 | Version | Trigger | PyPI | Image |
 |---|---|---|---|
 | 4.10.1 | #196 | Published | `ghcr.io/fulviofreitas/eero-prometheus-exporter:4.10.1` |
-| 4.11.0 | #195 | Published | `ghcr.io/fulviofreitas/eero-prometheus-exporter:4.11.0`, also `latest` |
+| 4.11.0 | #195 | Published | `ghcr.io/fulviofreitas/eero-prometheus-exporter:4.11.0` |
+| 4.11.1 | #202 | Published | `ghcr.io/fulviofreitas/eero-prometheus-exporter:4.11.1`, also `latest` |
 
 - The first 4.10.1 image build failed while pushing to the registry (`blob unknown to registry`), so
   `latest` stayed on 4.10.0. A rerun on 2026-12-31 published it.
-- **PyYAML 6.0.5 and Python 3.15 aren't in a published image yet.** `chore` commits don't cut a
-  release, so both ship with the next `feat` or `fix` release.
+- 4.11.1 is the first image with Python 3.15 (3.15.3) and PyYAML 6.0.5, confirmed on amd64 and
+  arm64. `chore` commits don't cut a release, so both waited for the next `fix`.
 
 ## Why auto-merge stalled
 
@@ -115,16 +121,20 @@ Subagents: `dependency-manager`, `build-engineer`, `frontend-developer` (#194), 
 - With the owner's approval, Renovate was started by hand several times instead of waiting for its
   six-hour schedule.
 
+## Follow-up: docs build vulnerabilities
+
+Nine Dependabot alerts (two high) affected `domutils` and `css-what`, which Astro installs through
+`svgo`. The latest `svgo` (4.1.0) still requires the vulnerable versions, so `docs/package.json` has
+an npm override that gives `svgo` `css-select` 7 and `css-what` 8.1, which bring in `domutils` 4.2.
+
+- `npm audit` reports no vulnerabilities, compared with eight affected packages before.
+- `svgo` produced identical output before and after the override on four SVG files, with three
+  configurations each. Two of the files have style sheets with complex selectors.
+- The site doesn't configure `svgo`, so a normal build doesn't use it.
+
 ## Outstanding
 
 - [ ] Fix the Auto-Merge workflow in `workflow-arsenal`, and then update this repository, `eero-api`,
       and `eeroctl`.
-- [ ] Resolve nine Dependabot alerts (two high) for `domutils` and `css-what` in
-      `docs/package-lock.json`. They come from Astro through `svgo`, and need a new `svgo` release or
-      an npm override.
-- [ ] Add Python 3.15 to the CI test matrix and the package classifiers, and run the built image in
-      CI.
-- [ ] Check the first image built on Python 3.15 after the next release, including arm64.
-- [ ] Decide whether one invalid value should discard the whole configuration file. An interval such
-      as `30.0` now does, with only a logged warning.
-- [ ] Tighten `test_serve_rejects_zero_interval`, which accepts any nonzero exit code.
+- [ ] Remove the `svgo` override from `docs/package.json` when `svgo` requires `css-select` 7 or
+      later.
