@@ -37,7 +37,8 @@ reviewed one.
 Subagents: `python-pro`, `surgeon-reviewer`.
 
 - All CI jobs passed, including the declared-floor job. Locally, all 1,151 tests passed.
-- The first CI failure was a timing problem: the job ran before 8.5.5 reached PyPI.
+- The first CI failure was a timing problem: the jobs ran about two minutes after 8.5.5 was uploaded,
+  before the package index consistently listed it.
 - Version 8.5.5 builds its cache keys from the bare network ID. The exporter already passes bare
   IDs and creates a client for each cycle, so its lookups don't change.
 - The other SDK changes affect write methods that the exporter never calls.
@@ -125,5 +126,5 @@ Subagents: `dependency-manager`, `build-engineer`, `frontend-developer` (#194), 
       CI.
 - [ ] Check the first image built on Python 3.15 after the next release, including arm64.
 - [ ] Decide whether one invalid value should discard the whole configuration file. An interval such
-      as `30.0` now does, with only a logged error.
+      as `30.0` now does, with only a logged warning.
 - [ ] Tighten `test_serve_rejects_zero_interval`, which accepts any nonzero exit code.
