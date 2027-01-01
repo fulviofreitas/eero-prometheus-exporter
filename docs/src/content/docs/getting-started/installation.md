@@ -7,7 +7,7 @@ Install the exporter with pip, from a clone of the repository, or as a container
 
 ## Prerequisites
 
-- Python 3.12 or later (`requires-python = ">=3.12"`). Releases are tested on Python 3.12, 3.13, and 3.14. You don't need Python on the host if you use the container image.
+- Python 3.12 or later (`requires-python = ">=3.12"`). Releases are tested on Python 3.12, 3.13, 3.14, and 3.15. You don't need Python on the host if you use the container image.
 - An eero account with at least one network, and access to the email inbox or phone that receives its verification codes.
 - The [eero-api](https://eero-api-docs.pages.dev/) SDK, version `>=8.5.3,<9`. pip installs it automatically. The exporter doesn't work with eero-api 7.x or earlier.
 
