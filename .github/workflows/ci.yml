@@ -198,7 +198,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - name: 📥 Checkout repository
@@ -277,10 +277,19 @@ jobs:
   # 3️⃣ Docker Build Test (Parallel - depends on Lint)
   # ============================================================================
   docker-build:
-    name: 🐳 Docker Build Test
-    runs-on: ubuntu-latest
+    name: 🐳 Docker Build Test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     needs: lint
+    # The platforms that docker-publish.yml builds, each on a native runner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
 
     steps:
       - name: 📥 Checkout repository
@@ -294,9 +303,32 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: eero-prometheus-exporter:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+
+      # No network: the placeholder session must never reach the eero API.
+      # Waits for the image's own HEALTHCHECK, which requests /ready.
+      - name: 🚦 Start the image and wait for it to be healthy
+        run: |
+          set -euo pipefail
+          docker run --rm --network none eero-prometheus-exporter:test version
+          echo '{}' > "$RUNNER_TEMP/session.json"
+          chmod 644 "$RUNNER_TEMP/session.json"
+          docker run -d --name smoke --network none --health-interval 2s \
+            -v "$RUNNER_TEMP/session.json:/home/eero/.config/eero-exporter/session.json:ro" \
+            eero-prometheus-exporter:test
+          status=starting
+          for _ in $(seq 30); do
+            status=$(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' smoke)
+            [[ "$status" == "running/starting" ]] || break
+            sleep 2
+          done
+          docker logs smoke
+          echo "Container status: $status"
+          [[ "$status" == "running/healthy" ]]
+          docker exec smoke python -c "import sys, urllib.request as r; print(sys.version); assert b'eero_' in r.urlopen('http://localhost:10052/metrics').read()"
 
   # ============================================================================
   # 🌐 Docs Build (pull requests that change the docs site)

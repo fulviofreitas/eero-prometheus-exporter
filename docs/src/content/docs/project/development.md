@@ -34,7 +34,7 @@ uv run pytest --cov=eero_exporter --cov-report=term-missing
 The project formats code with Black and isort, configured in `pyproject.toml` with a line length of 100. Ruff is the linter only. Don't run `ruff format`: it disagrees with Black on several files, and CI fails on the result. To fix formatting, run `uvx black src/ tests/` and `uvx isort src/ tests/`.
 :::
 
-CI runs the tests on Python 3.12, 3.13, and 3.14, and once more against the lowest eero-api version that `pyproject.toml` allows. It also runs a Semgrep security scan and builds the container image. A change that touches only documentation, such as files under `docs/`, skips those jobs, except when it changes one of the generated pages.
+CI runs the tests on Python 3.12, 3.13, 3.14, and 3.15, and once more against the lowest eero-api version that `pyproject.toml` allows. It also runs a Semgrep security scan and builds the container image for amd64 and arm64 and checks that it starts. A change that touches only documentation, such as files under `docs/`, skips those jobs, except when it changes one of the generated pages.
 
 ## Code layout
 
