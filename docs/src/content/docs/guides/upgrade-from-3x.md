@@ -18,7 +18,7 @@ description: Upgrade eero-prometheus-exporter from 3.x to 4.x. Lists the breakin
 - **The HTTP server doesn't answer `HEAD`.** It returns `501`. Only `GET` on `/metrics`, `/health`, `/healthz`, `/ready`, `/readyz`, `/`, and `/auth`, and `POST` on the `/auth` routes, exist. Repoint any probe that uses `HEAD` to `GET /ready`.
 :::
 
-A YAML file that still contains `include_diagnostics` is now invalid, and the exporter ignores the whole file with a warning. Remove the key before you upgrade. See [YAML config file](/configure/configuration/#yaml-config-file).
+The exporter no longer knows the YAML key `include_diagnostics`. It skips the key with a warning; versions before 4.11.1 ignore the whole file instead. Remove the key before you upgrade. See [YAML config file](/configure/configuration/#yaml-config-file).
 
 If you use the module `eero_exporter.eero_adapter` as a library, also note that `EeroAuthError` is no longer a subclass of `EeroAPIError`, that `get_backup_network`, `get_backup_status`, and `is_using_backup` are gone, and that the client constructor no longer accepts `session_id`, `user_token`, or `timeout`.
 

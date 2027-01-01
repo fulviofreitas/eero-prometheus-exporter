@@ -101,6 +101,8 @@ Keep these points in mind when you write the file:
 
 :::caution[Invalid settings are skipped]
 The exporter skips an unknown or misspelled key and logs `Ignoring unknown setting <key> in <path>`. If it rejects a value, such as a period other than `day`, `week`, or `month`, it logs `Ignoring invalid setting <key> in <path>: <reason>, using its default`. The rest of the file still applies. If the file isn't valid YAML, the exporter logs `Error loading config from <path>: <reason>, using defaults` and ignores the whole file. Check the log after you change the file.
+
+A skipped setting uses its default, which can be less strict than the value you meant. For example, if you misspell `host: 127.0.0.1`, the server listens on all interfaces. Versions before 4.11.1 ignored the whole file if any setting was invalid.
 :::
 
 ## Collection tiers
