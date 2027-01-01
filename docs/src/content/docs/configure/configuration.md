@@ -99,8 +99,8 @@ Keep these points in mind when you write the file:
 - `--config-file` names the file itself, so it has no YAML key.
 - The file also accepts the keys `metrics_path` and `timeout`, which have no effect: the server always serves metrics at `/metrics`.
 
-:::caution[An invalid file is ignored as a whole]
-If the YAML file contains an unknown key, a misspelled key, or an invalid value, such as a period other than `day`, `week`, or `month`, the exporter logs `Error loading config from <path>: <reason>, using defaults` and ignores **every** key in the file. Check the log after you change the file.
+:::caution[Invalid settings are skipped]
+The exporter skips an unknown or misspelled key and logs `Ignoring unknown setting <key> in <path>`. If it rejects a value, such as a period other than `day`, `week`, or `month`, it logs `Ignoring invalid setting <key> in <path>: <reason>, using its default`. The rest of the file still applies. If the file isn't valid YAML, the exporter logs `Error loading config from <path>: <reason>, using defaults` and ignores the whole file. Check the log after you change the file.
 :::
 
 ## Collection tiers

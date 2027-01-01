@@ -108,8 +108,7 @@ def test_from_file_rejects_invalid_data_usage_periods_falls_back_to_defaults(
     path = tmp_path / "config.yml"
     path.write_text(yaml.dump({"data_usage_periods": ["not-a-period"]}))
 
-    # Malformed config falls back to defaults rather than raising (matches
-    # existing from_file() behaviour for any bad value).
+    # An invalid value falls back to that setting's default rather than raising.
     loaded = ExporterConfig.from_file(path)
     assert loaded.data_usage_periods == ["day", "week", "month"]
 
@@ -484,7 +483,7 @@ def test_serve_rejects_negative_backoff(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         app, ["serve", "--session-file", str(session), "--premium-backoff-max", "-1"]
     )
-    assert result.exit_code != 0
+    assert result.exit_code == 2  # a usage error from the option's own `min`
 
 
 # ---------------------------------------------------------------------------
@@ -519,4 +518,92 @@ def test_serve_rejects_zero_interval(tmp_path: Path) -> None:
     session = tmp_path / "session.json"
     session.write_text("{}")
     result = CliRunner().invoke(app, ["serve", "--session-file", str(session), "--interval", "0"])
-    assert result.exit_code != 0
+    assert result.exit_code == 2  # a usage error from the option's own `min`
+
+
+def test_serve_rejects_zero_interval_from_env(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    session = tmp_path / "session.json"
+    session.write_text("{}")
+    result = CliRunner().invoke(
+        app,
+        ["serve", "--session-file", str(session)],
+        env={"EERO_EXPORTER_INTERVAL": "0"},
+    )
+    assert result.exit_code == 2
+
+
+# ---------------------------------------------------------------------------
+# from_file: one bad setting must not discard the rest of the file
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("collection_interval", 0),
+        ("collection_interval", 1.5),
+        ("collection_interval", float("inf")),
+        ("collection_interval", "60"),
+        ("collection_interval", None),
+        ("premium_backoff_max", -5),
+        ("data_usage_periods", ["not-a-period"]),
+        ("data_usage_periods", 7),
+        ("session_file", 7),
+    ],
+)
+def test_invalid_yaml_value_only_resets_that_setting(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, key: str, bad: object
+) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({"port": 9999, key: bad, "wan_burst": True}))
+
+    with caplog.at_level("WARNING"):
+        loaded = ExporterConfig.from_file(path)
+
+    assert loaded == ExporterConfig(port=9999, wan_burst=True)
+    assert f"Ignoring invalid setting '{key}'" in caplog.text
+
+
+@pytest.mark.parametrize("unknown", ["colection_interval", 5])
+def test_unknown_yaml_key_is_skipped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, unknown: object
+) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.dump({unknown: 30, "port": 9999}, sort_keys=False))
+
+    with caplog.at_level("WARNING"):
+        loaded = ExporterConfig.from_file(path)
+
+    assert loaded == ExporterConfig(port=9999)
+    assert f"Ignoring unknown setting {unknown!r}" in caplog.text
+    assert "30" not in caplog.text.split(str(path))[-1]  # the value is never logged
+
+
+def test_whole_number_floats_in_yaml_are_accepted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "config.yml"
+    path.write_text("collection_interval: 30.0\npremium_backoff_max: 600.0\n")
+
+    with caplog.at_level("WARNING"):
+        loaded = ExporterConfig.from_file(path)
+
+    assert (loaded.collection_interval, loaded.premium_backoff_max) == (30, 600)
+    assert isinstance(loaded.collection_interval, int)
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("content", [b"port: [", b"- a\n- b\n", b"just text", b"port: \xff\xfe"])
+def test_unparseable_file_falls_back_to_defaults(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes
+) -> None:
+    path = tmp_path / "config.yml"
+    path.write_bytes(content)
+
+    with caplog.at_level("WARNING"):
+        loaded = ExporterConfig.from_file(path)
+
+    assert loaded == ExporterConfig()
+    assert "using defaults" in caplog.text
