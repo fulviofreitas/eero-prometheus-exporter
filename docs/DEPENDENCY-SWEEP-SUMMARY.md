@@ -23,7 +23,7 @@ merged, or closed. It lives outside `src/content/docs/`, so the site doesn't pub
 | #199 | Docker base image on Python 3.15 | Merged with owner approval, closed #152 | `f9f5faa` |
 | #201 | Python 3.15 in CI, image started on amd64 and arm64 | Follow-up, merged | `b8cccc4` |
 | #202 | Keep valid settings when one in the config file is invalid | Follow-up, merged | `becb0a3` |
-| #203 | Patched `domutils` and `css-what` for the docs build | Follow-up | This change |
+| #204 | Patched `domutils` and `css-what` for the docs build | Follow-up | This change |
 | #179 | Node.js 26 in `deploy-docs.yml` | Closed by Renovate, because #197 made the same change | None |
 
 Some targets moved during the sweep: #195 from 8.5.5 to 8.5.6, #181 from 7.5.5 to 7.5.8, and #194
