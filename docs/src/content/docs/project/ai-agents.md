@@ -74,7 +74,7 @@ Rules:
    requests per minute first.
 5. Use only CLI flags, EERO_EXPORTER_* environment variables, and YAML keys from the
    configuration reference. Precedence is CLI flag, then environment variable, then
-   YAML file, then default. An unknown YAML key makes the exporter ignore the whole file.
+   YAML file, then default. The exporter skips an unknown YAML key with a warning.
 6. /metrics has no authentication and lists devices by name and MAC address. Never
    expose port 10052 to the internet; keep it on a trusted network or behind an
    authenticating reverse proxy. Pass --auth-ui-token through the environment, never argv.

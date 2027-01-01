@@ -225,8 +225,11 @@ class ExporterConfig:
                 defaults are returned.
 
         Returns:
-            The loaded (or default) configuration. Malformed files are
-            logged and fall back to the defaults rather than raising.
+            The loaded (or default) configuration. Nothing raises: an
+            unknown key or an invalid value is logged and skipped, so that
+            setting keeps its default and the rest of the file still
+            applies. A file that can't be read or parsed is logged and
+            yields the defaults.
         """
         if not path.exists():
             _LOGGER.info("Config file not found at %s, using defaults", path)
@@ -236,13 +239,31 @@ class ExporterConfig:
             with open(path) as f:
                 data = yaml.safe_load(f)
 
-            if data is None:
-                return cls()
-
-            return cls(**_coerce_yaml_fields(data))
-        except Exception as e:
+        except (OSError, ValueError, yaml.YAMLError) as e:
             _LOGGER.warning("Error loading config from %s: %s, using defaults", path, e)
             return cls()
+
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            _LOGGER.warning(
+                "Error loading config from %s: expected key: value pairs, using defaults", path
+            )
+            return cls()
+
+        config = cls()
+        valid_names = {f.name for f in fields(cls)}
+        for key, value in data.items():
+            if key not in valid_names:
+                _LOGGER.warning("Ignoring unknown setting %r in %s", key, path)
+                continue
+            try:
+                config = replace(config, **_coerce_yaml_fields({key: value}))
+            except (AttributeError, TypeError, ValueError) as e:
+                _LOGGER.warning(
+                    "Ignoring invalid setting %r in %s: %s, using its default", key, path, e
+                )
+        return config
 
     def merge_overrides(self, **overrides: Any) -> ExporterConfig:
         """Return a new config with non-``None`` overrides applied.
@@ -354,9 +375,15 @@ def _coerce_yaml_fields(data: dict[str, Any]) -> dict[str, Any]:
 
     Returns:
         A shallow copy of ``data`` with ``session_file`` coerced to
-        ``Path`` and ``data_usage_periods`` validated, when present.
+        ``Path``, ``data_usage_periods`` validated, and whole-number floats
+        such as ``30.0`` converted to ``int`` for the validated integer
+        settings, when present.
     """
     coerced = dict(data)
+    for name in ("collection_interval", "premium_backoff_max"):
+        value = coerced.get(name)
+        if isinstance(value, float) and value.is_integer():
+            coerced[name] = int(value)
     if "session_file" in coerced:
         coerced["session_file"] = Path(coerced["session_file"])
     if "data_usage_periods" in coerced:

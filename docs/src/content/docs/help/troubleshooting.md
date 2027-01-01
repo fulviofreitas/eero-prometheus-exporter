@@ -96,7 +96,8 @@ When a collection cycle fails, `/metrics` keeps serving the values from the last
 ## The YAML file has no effect
 
 - The file isn't at the path that `serve` reads. The default is `~/.config/eero-exporter/config.yml` for the user that runs `serve`; in the container, `/home/eero/.config/eero-exporter/config.yml`. If the file doesn't exist, `serve` uses the defaults without a message.
-- The file contains an unknown key or an invalid value. The exporter logs `Error loading config from <path>: <reason>, using defaults` and ignores the whole file. Fix or remove the key named in the reason.
+- The file contains an unknown key or an invalid value. The exporter logs `Ignoring unknown setting` or `Ignoring invalid setting` with the key, and uses the default for that setting. Fix or remove the key.
+- The file isn't valid YAML. The exporter logs `Error loading config from <path>: <reason>, using defaults` and ignores the whole file. Fix the syntax error named in the reason.
 - A flag or environment variable sets the same option. Flags and environment variables take precedence over YAML. In the container image, the default command sets `--host` and `--port`.
 - `session_file` starts with `~`. The exporter doesn't expand `~` in YAML; use an absolute path.
 
